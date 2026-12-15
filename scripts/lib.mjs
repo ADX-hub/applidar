@@ -19,7 +19,7 @@ export function setSecrets(values) {
   try {
     const file = join(dir, 'secrets.env')
     writeFileSync(file, Object.entries(values).map(([k, v]) => `${k}=${v}`).join('\n'), { mode: 0o600 })
-    const r = spawnSync(`npx supabase secrets set --env-file "${file}"`, { shell: true, encoding: 'utf8' })
+    const r = spawnSync(`npx supabase secrets set --yes --env-file "${file}"`, { shell: true, encoding: 'utf8' })
     if (r.status !== 0) throw new Error(`Could not save secrets. Are you logged in and linked?\n${r.stderr}`)
   } finally {
     rmSync(dir, { recursive: true, force: true })
