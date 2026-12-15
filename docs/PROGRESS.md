@@ -5,15 +5,16 @@ Resume here. Rules: `AGENTS.md`. Spec: `docs/PROJECT_BRIEF.md` (phases overridde
 ## v1 scope (fast track)
 Email+password auth, Gmail connect/disconnect, manual + daily sync with dedup, rules parser, AI fallback (Gemini/Claude/OpenAI/None), dashboard, detail + history, manual add/edit/delete, CSV, needs review, reconnect banner, Cloudflare Pages deploy.
 
-## State (2026-12-15)
+## State (2026-12-16)
 All v1 code is written. Verified locally: 65 tests pass, build/lint/`deno check` clean, UI driven in a real browser against a **mocked** API.
-**Not yet run against real Supabase, Gmail or any AI provider.** The cron migration has never been executed (its extensions don't exist in PGlite).
+Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-ups off), secrets and all four Edge Functions are deployed. Checked live: RLS on every table, no client access to secret tables, cron jobs active, functions return 401 without a login.
+**Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
 ## Next (in order)
-1. [user] Create the NEW Supabase project; `npx supabase login`; `npx supabase link --project-ref <ref>`.
-2. `npx supabase db push --remote`, `npx supabase config push` (review the diff: sign-ups off), `npm run setup:project`, `npx supabase functions deploy --use-api`.
+1. Done: Supabase link, migrations, config, `setup:project`, functions deploy.
+2. Done [user]: Google Cloud (Gmail API, consent screen in Testing, test user) and `npm run secrets:google`.
 3. [user] Put the publishable key in `.env.local`; create own account in dashboard > Authentication > Users (auto-confirm).
-4. [user] Google Cloud: Gmail API, consent screen (Testing, self as test user), Web client with redirect URI `http://localhost:5173/oauth/google`; then `npm run secrets:google`.
+4. [user] Check the Google Web client has the redirect URI `http://localhost:5173/oauth/google`.
 5. Test for real: RLS with two users, connect, sync, disconnect, AI key, `select public.run_daily_sync()`. Tune `_shared/rules.ts` to real email templates.
 6. Deploy: [user] `npx wrangler login`, then `npm run build` and `npx wrangler pages deploy dist --project-name jobtrail`. Then `npm run setup:project https://<name>.pages.dev`, add `https://<name>.pages.dev/oauth/google` as a redirect URI, and change `site_url` in `supabase/config.jsonc`.
 
