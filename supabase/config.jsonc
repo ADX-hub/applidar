@@ -1,0 +1,21 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Minimal on purpose: `supabase config push` only changes what is declared here.
+  "project_id": "jobtrail",
+  "db": { "major_version": 17 },
+  "auth": {
+    "site_url": "http://localhost:5173",
+    // Invite-only: accounts are created from the Supabase dashboard.
+    "enable_signup": false,
+    "enable_anonymous_sign_ins": false,
+    "minimum_password_length": 10,
+    "email": { "enabled": true, "enable_confirmations": false }
+  },
+  // verify_jwt is off because each function checks the caller itself (_shared/http.ts).
+  "functions": {
+    "google-oauth": { "verify_jwt": false, "import_map": "./functions/deno.json" },
+    "ai-key": { "verify_jwt": false, "import_map": "./functions/deno.json" },
+    "sync": { "verify_jwt": false, "import_map": "./functions/deno.json" },
+    "scheduled-sync": { "verify_jwt": false, "import_map": "./functions/deno.json" }
+  }
+}

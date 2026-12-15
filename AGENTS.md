@@ -10,7 +10,8 @@ Gmail-based job application tracker. Full spec: `docs/PROJECT_BRIEF.md`. Current
 - Tests: Vitest (frontend/shared), Deno test (Edge Functions).
 
 ## Commands
-To be filled in Phase 3 (scaffold). Planned: `npm run dev`, `npm test`, `npm run lint`, `npm run build`, `supabase start`, `supabase db reset`, `deno test`.
+`npm run dev`, `npm test`, `npm run lint`, `npm run build`, `npm run check:functions`.
+Remote (linked cloud project, no Docker): `npx supabase db push --remote`, `npx supabase config push`, `npx supabase functions deploy --use-api`.
 
 ## Security rules (never break)
 1. Never ask for secrets in chat. Refer to them by variable name only; they live in `.env.local` (local) or Supabase secrets.
@@ -25,6 +26,8 @@ To be filled in Phase 3 (scaffold). Planned: `npm run dev`, `npm test`, `npm run
 10. Never call the app "100% secure". Document remaining risks in `docs/SECURITY.md`.
 
 ## Workflow
+> **Fast-track mode (2026-12-15, user decision):** no teaching, no plan-approval stops, no CI, no local Docker, minimal docs, until v1 ships. Security rules above still apply in full. Scope: `docs/PROGRESS.md`.
+
 - Work in the phases of `docs/PROJECT_BRIEF.md` §9, one at a time.
 - For each phase: show the plan (files, services, commands), wait for approval, then build.
 - Ask before: stack or schema changes, anything with secrets, Google Cloud or Supabase settings, deleting data, anything that costs money, installing software.
