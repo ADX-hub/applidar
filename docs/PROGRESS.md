@@ -1,39 +1,32 @@
 # Progress
 
-Resume here. Spec: `docs/PROJECT_BRIEF.md`. Rules: `AGENTS.md`.
+Resume here. Rules: `AGENTS.md`. Spec: `docs/PROJECT_BRIEF.md` (phases overridden by fast-track mode, 2026-12-15).
 
-## Current phase
-Phase 1 — Architecture & accounts: done. Next is the Phase 2 (Design) plan.
+## v1 scope (fast track)
+Email+password auth, Gmail connect/disconnect, manual + daily sync with dedup, rules parser, AI fallback (Gemini/Claude/OpenAI/None), dashboard, detail + history, manual add/edit/delete, CSV, needs review, reconnect banner, Cloudflare Pages deploy.
 
-## Done
-### Phase 0 — Environment check (2026-12-12)
-- OS: Windows 11, 16 GB RAM. Shell: PowerShell (Git Bash also available).
-- Node v26.14.0, npm 11.21.3, Git 2.56.1 (author: GitHub noreply email).
-- Installed via winget: GitHub CLI 2.106.1, Deno 2.9.9.
-- Repo initialised on branch `main` with `.gitignore` (blocks `.env*` except `.env.example`).
-- Added `AGENTS.md` (project rules) and `CLAUDE.md` (imports AGENTS.md).
+## State (2026-12-15)
+All v1 code is written. Verified locally: 65 tests pass, build/lint/`deno check` clean, UI driven in a real browser against a **mocked** API.
+**Not yet run against real Supabase, Gmail or any AI provider.** The cron migration has never been executed (its extensions don't exist in PGlite).
 
-- `gh` authenticated as `ADX-hub` (HTTPS, token in Windows keyring; scopes repo + workflow).
+## Next (in order)
+1. [user] Create the NEW Supabase project; `npx supabase login`; `npx supabase link --project-ref <ref>`.
+2. `npx supabase db push --remote`, `npx supabase config push` (review the diff: sign-ups off), `npm run setup:project`, `npx supabase functions deploy --use-api`.
+3. [user] Put the publishable key in `.env.local`; create own account in dashboard > Authentication > Users (auto-confirm).
+4. [user] Google Cloud: Gmail API, consent screen (Testing, self as test user), Web client with redirect URI `http://localhost:5173/oauth/google`; then `npm run secrets:google`.
+5. Test for real: RLS with two users, connect, sync, disconnect, AI key, `select public.run_daily_sync()`. Tune `_shared/rules.ts` to real email templates.
+6. Deploy: [user] `npx wrangler login`, then `npm run build` and `npx wrangler pages deploy dist --project-name jobtrail`. Then `npm run setup:project https://<name>.pages.dev`, add `https://<name>.pages.dev/oauth/google` as a redirect URI, and change `site_url` in `supabase/config.jsonc`.
 
-### Phase 1 — Architecture & accounts (2026-12-12)
-- `docs/ARCHITECTURE.md`: stack confirmed, component diagram, where each secret lives, hosting + encryption choices, accounts list, costs, free-tier limits, decisions (§9).
-
-## Decisions
-- Supabase CLI: project dev dependency (`npx supabase`), added in Phase 3. No global install.
-- Local Supabase via Docker Desktop: install before Phase 4 (needs `wsl --install` + reboot first).
-- Hosting: Cloudflare Pages on the free `*.pages.dev` subdomain. No domain for now.
-- Encryption: app-level AES-256-GCM (Web Crypto) with the key in Edge Function secrets; Vault only for the pg_cron shared secret.
-- Auth: email + password; email confirmation off; admin password resets via the Supabase dashboard. Upgrade path: Gmail SMTP from a separate app-only Gmail account.
-- Google OAuth: Testing mode while building. Before inviting friends, check whether unverified production works without an owned domain; switch if it does.
-- First sync: 90 days default, per-user setting.
-- Gemini free-tier data-use warning shown in Settings.
-- Backups: Supabase free has none; CSV export (Phase 7) is the user's backup.
-
-## Next
-1. Phase 2 — Design: final schema, RLS policies, OAuth flow diagram, sync pipeline, `docs/SECURITY.md`. Show the plan, wait for approval.
+## Decisions since Phase 1
+- Google redirects to the **app** (`/oauth/google`), which posts code + state to the Edge Function with the user's login. Stops someone linking a victim's Gmail to another account. (Replaces the Edge Function callback URL.)
+- Incremental sync re-runs the narrow Gmail search from the last sync minus 1 day; the `processed_messages` ledger removes duplicates. No `history.list`, so unrelated emails are never opened.
+- Needs-review emails store only message ID, sender domain, date and a company guess. No subject.
+- Rules never declare an offer; offers and low-confidence results are saved as history but don't change the status until the user confirms.
+- Migrations and RLS are tested with PGlite (in-process Postgres) instead of Docker.
+- UI uses small hand-written components on native elements instead of shadcn/ui.
+- New Supabase key format (`SUPABASE_SECRET_KEYS`, publishable key), with fallback to legacy.
 
 ## Open issues
-- Sign-up control with confirmation off (ARCHITECTURE §10): invite-only vs email allowlist. Decide in Phase 4.
-- Docker/WSL2 not installed yet (needed before Phase 4).
-- Supabase free projects pause after ~7 days of low activity; accepted risk for v1.
-- Before inviting friends: test unverified-production publishing with `*.pages.dev`.
+- Rule patterns come from general knowledge of these emails, not real samples.
+- Google Testing mode: reconnect every 7 days. Supabase free projects pause when inactive and have no backups.
+- Account deletion is not in v1: delete the user in the Supabase dashboard (data cascades) after disconnecting Gmail.

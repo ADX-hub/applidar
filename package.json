@@ -9,10 +9,12 @@
     "typecheck": "tsc --noEmit",
     "check:functions": "deno check --config supabase/functions/deno.json supabase/functions/*/index.ts",
     "lint": "oxlint src tests scripts supabase/functions",
-    "test": "vitest run"
+    "test": "vitest run",
+    "setup:project": "node scripts/setup-project.mjs",
+    "secrets:google": "node scripts/set-google-secrets.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.120.1",
+    "@supabase/supabase-js": "2.120.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
