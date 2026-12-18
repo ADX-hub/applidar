@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import ApplicationForm from '../components/ApplicationForm'
 import StatusBadge from '../components/StatusBadge'
 import { Alert, Button, Card, Input } from '../components/ui'
-import { APP_COLUMNS, check, formatDate, gmailLink, loadIntegrations, message, type AppEvent, type Application } from '../lib/data'
+import { APP_COLUMNS, check, formatDate, gmailLink, GMAIL_LINK_TITLE, loadIntegrations, message, statusLabel, type AppEvent, type Application } from '../lib/data'
 import { supabase } from '../lib/supabase'
 
 const SOURCE = { manual: 'added by you', rules: 'from email', ai: 'from email, read by AI' }
@@ -21,7 +21,7 @@ export default function ApplicationDetail() {
     try {
       const [a, e, i] = await Promise.all([
         supabase.from('applications').select(APP_COLUMNS).eq('id', id).maybeSingle(),
-        supabase.from('application_events').select('id, event_type, event_at, details, source, gmail_message_id')
+        supabase.from('application_events').select('id, event_type, event_at, details, source, gmail_message_id, rfc822_message_id')
           .eq('application_id', id).order('event_at', { ascending: false }),
         loadIntegrations(),
       ])
@@ -59,6 +59,7 @@ export default function ApplicationDetail() {
 
   const facts: [string, string | null][] = [
     ['Applied', formatDate(app.applied_at)], ['Platform', app.platform], ['Location', app.location], ['Work mode', app.work_mode],
+    ['Tracking system', app.ats],
     ['Requisition ID', app.requisition_id], ['Recruiter', [app.recruiter_name, app.recruiter_email].filter(Boolean).join(', ') || null],
     ['Next action', app.next_action_date && formatDate(`${app.next_action_date}T12:00:00`)],
   ]
@@ -95,9 +96,9 @@ export default function ApplicationDetail() {
         <ol className="space-y-3 border-l border-line pl-4 text-sm">
           {events.map((ev) => (
             <li key={ev.id}>
-              <p><span className="font-medium capitalize">{ev.event_type}</span> <span className="text-muted">· {formatDate(ev.event_at)} · {SOURCE[ev.source]}</span></p>
+              <p><span className="font-medium">{statusLabel(ev.event_type)}</span> <span className="text-muted">· {formatDate(ev.event_at)} · {SOURCE[ev.source]}</span></p>
               {ev.details && <p className="whitespace-pre-wrap">{ev.details}</p>}
-              {ev.gmail_message_id && <a href={gmailLink(ev.gmail_message_id, email)} target="_blank" rel="noreferrer" className="text-muted underline">Open in Gmail</a>}
+              {ev.gmail_message_id && <a href={gmailLink(ev, email)} title={GMAIL_LINK_TITLE} target="_blank" rel="noreferrer" className="text-muted underline">Open in Gmail</a>}
             </li>
           ))}
         </ol>

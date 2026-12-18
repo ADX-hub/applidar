@@ -1,4 +1,5 @@
 import type { Email } from './extraction.ts'
+import type { IgnoreRule } from './ignore.ts'
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me'
 
@@ -13,15 +14,23 @@ const SENDERS = [
   'kekamail.com', 'icims.com', 'taleo.net',
 ]
 // Job-alert senders under the domains above: never an application, so never opened.
-const EXCLUDED = ['jobalert.indeed.com', 'match.indeed.com', 'jobalerts-noreply@linkedin.com']
+const EXCLUDED = ['jobalert.indeed.com', 'match.indeed.com', 'jobalerts-noreply@linkedin.com', 'ambitionbox.com', 'topresume.com']
 const SUBJECTS = [
   '"your application"', '"thank you for applying"', '"thanks for applying"', '"application received"',
   '"application for"', '"application to"', '"application status"', 'interview', 'assessment', '"coding test"',
   '"coding challenge"', 'shortlisted', '"offer letter"', '"job offer"', '"offer of employment"', 'candidature',
 ]
 
-export const buildQuery = (after: Date) =>
-  `{${SENDERS.map((s) => `from:${s}`).join(' ')} ${SUBJECTS.map((s) => `subject:${s}`).join(' ')}} -from:me ${EXCLUDED.map((s) => `-from:${s}`).join(' ')} after:${Math.floor(after.getTime() / 1000)}`
+/**
+ * Gmail's list API skips Trash and Spam unless asked, so new mail is never pulled from there.
+ * Senders the user always ignores are left out here, so their mail is never opened. Rules with a
+ * subject are checked after fetching (see ignore.ts). Rule values are restricted by the database.
+ */
+export const buildQuery = (after: Date, rules: IgnoreRule[] = []) => {
+  const senders = [...EXCLUDED, ...rules.filter((r) => !r.subject_contains).map((r) => r.sender)]
+    .filter((s) => /^[a-z0-9._%+@-]+$/.test(s))
+  return `{${SENDERS.map((s) => `from:${s}`).join(' ')} ${SUBJECTS.map((s) => `subject:${s}`).join(' ')}} -from:me ${senders.map((s) => `-from:${s}`).join(' ')} after:${Math.floor(after.getTime() / 1000)}`
+}
 
 /** GET with backoff. Returns null for 404 (message deleted since it was listed). */
 export async function gmailGet<T>(token: string, path: string): Promise<T | null> {
@@ -102,5 +111,6 @@ export function toEmail(msg: GmailMessage): Email {
     subject: header('subject'),
     text: (plain.length > 40 || !html ? plain : tidy(htmlToText(html))).slice(0, 20_000),
     links: links.slice(0, 100),
+    messageId: header('message-id').replace(/^\s*<|>\s*$/g, '').slice(0, 998) || undefined,
   }
 }

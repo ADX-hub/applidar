@@ -1,10 +1,16 @@
 import { supabase } from './supabase'
 
-export const STATUSES = ['applied', 'assessment', 'interview', 'offer', 'rejected', 'withdrawn'] as const
+export const STATUSES = ['applied', 'shortlisted', 'assessment', 'interview', 'offer', 'rejected', 'position_closed', 'withdrawn'] as const
 export type Status = (typeof STATUSES)[number]
+export const STATUS_LABEL: Record<string, string> = {
+  applied: 'Applied', acknowledged: 'Acknowledged', shortlisted: 'Shortlisted / Next round', assessment: 'Assessment pending',
+  interview: 'Interview scheduled', offer: 'Offer', rejected: 'Rejected', position_closed: 'Position closed',
+  withdrawn: 'Withdrawn', note: 'Note',
+}
+export const statusLabel = (s: string) => STATUS_LABEL[s] ?? s
 export const PLATFORMS = [
-  'LinkedIn', 'Naukri', 'Indeed', 'Wellfound', 'Instahyre', 'Foundit', 'Workday', 'Greenhouse', 'Lever',
-  'SmartRecruiters', 'Ashby', 'Workable', 'Rippling', 'Keka', 'iCIMS', 'Taleo', 'Company website', 'Referral', 'Other',
+  'LinkedIn', 'Naukri', 'Indeed', 'Wellfound', 'Instahyre', 'Foundit', 'HiRist', 'iimjobs', 'TavoLingo',
+  'Company website', 'Referral', 'Other',
 ]
 
 export interface Application {
@@ -14,6 +20,8 @@ export interface Application {
   location: string | null
   work_mode: 'remote' | 'hybrid' | 'onsite' | null
   platform: string
+  /** Tracking software behind the emails (Lever, Workday…). Shown small; not where the user applied. */
+  ats: string | null
   applied_at: string
   status: Status
   status_at: string
@@ -24,6 +32,7 @@ export interface Application {
   next_action_date: string | null
   notes: string | null
   needs_review: boolean
+  user_edited: string[]
 }
 export interface AppEvent {
   id: string
@@ -32,6 +41,7 @@ export interface AppEvent {
   details: string | null
   source: 'manual' | 'rules' | 'ai'
   gmail_message_id: string | null
+  rfc822_message_id: string | null
 }
 export interface ReviewMessage {
   gmail_message_id: string
@@ -39,6 +49,7 @@ export interface ReviewMessage {
   sender_domain: string | null
   company_guess: string | null
   received_at: string | null
+  rfc822_message_id: string | null
 }
 export interface Integrations {
   google: { email: string; status: 'active' | 'needs_reconnect'; last_synced_at: string | null } | null
@@ -46,7 +57,7 @@ export interface Integrations {
 }
 
 export const APP_COLUMNS =
-  'id, company, job_title, location, work_mode, platform, applied_at, status, status_at, job_url, requisition_id, recruiter_name, recruiter_email, next_action_date, notes, needs_review'
+  'id, company, job_title, location, work_mode, platform, ats, applied_at, status, status_at, job_url, requisition_id, recruiter_name, recruiter_email, next_action_date, notes, needs_review, user_edited'
 
 export function check<T>(r: { data: T; error: unknown }): T {
   if (r.error) throw new Error('Could not load or save your data. Please try again.')
@@ -66,7 +77,7 @@ export async function loadApplications() {
 
 export const loadReview = async () =>
   check(await supabase.from('processed_messages')
-    .select('gmail_message_id, gmail_thread_id, sender_domain, company_guess, received_at')
+    .select('gmail_message_id, gmail_thread_id, sender_domain, company_guess, received_at, rfc822_message_id')
     .eq('result', 'needs_review').order('received_at', { ascending: false }).limit(200)) as ReviewMessage[]
 
 export const loadIntegrations = async () => check(await supabase.rpc('my_integrations')) as Integrations
@@ -78,5 +89,13 @@ export const setMessageResult = async (id: string, result: 'ignored' | 'job_rela
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 export const formatDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'
-export const gmailLink = (id: string, email?: string) =>
-  `https://mail.google.com/mail/${email ? `?authuser=${encodeURIComponent(email)}` : 'u/0/'}#all/${encodeURIComponent(id)}`
+/**
+ * Searches all of Gmail, Trash included, for the email's Message-ID, so the link still works after the
+ * email is deleted (until Gmail empties the Trash). Older rows without a Message-ID open by Gmail ID.
+ */
+export function gmailLink(m: { gmail_message_id: string | null; rfc822_message_id?: string | null }, email?: string) {
+  const base = `https://mail.google.com/mail/${email ? `?authuser=${encodeURIComponent(email)}` : 'u/0/'}`
+  if (m.rfc822_message_id) return `${base}#search/${encodeURIComponent(`in:anywhere rfc822msgid:${m.rfc822_message_id}`)}`
+  return `${base}#all/${encodeURIComponent(m.gmail_message_id ?? '')}`
+}
+export const GMAIL_LINK_TITLE = 'Opens the email in Gmail if it still exists.'

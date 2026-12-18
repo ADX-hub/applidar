@@ -15,13 +15,18 @@ const normCompany = (s: string) =>
   base(s).replace(/\b(inc|llc|ltd|limited|pvt|private|gmbh|corp|corporation|co|company|plc)\b/g, '')
     .replace(/\s+/g, ' ').trim() || base(s)
 
+/** "Vardeco" and "VARDECO Consulting Services" are the same employer: one name starts the other, word by word. */
+function sameCompanyName(a: string, b: string) {
+  const [x, y] = [normCompany(a), normCompany(b)].sort((p, q) => p.length - q.length)
+  return x === y || (x.length >= 3 && y.startsWith(`${x} `))
+}
+
 const WINDOW_MS = 180 * 24 * 3600 * 1000
 
 /** Order: same thread, then requisition ID / job URL, then company + title. `hold` means "ask the user". */
 export function findApplication(apps: AppRow[], threadAppIds: string[], e: Extraction, eventAt: Date): { id: string | null; hold: boolean } {
-  const company = normCompany(e.company)
   const title = e.job_title ? base(e.job_title) : null
-  const sameCompany = apps.filter((a) => normCompany(a.company) === company)
+  const sameCompany = apps.filter((a) => sameCompanyName(a.company, e.company))
   // Templated mails can share a thread, so a different company or title overrules the thread.
   const titleConflict = (a: AppRow) => title !== null && a.job_title !== null && base(a.job_title) !== title
 

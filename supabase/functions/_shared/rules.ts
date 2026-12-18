@@ -1,6 +1,8 @@
 import type { Email, EventType, Extraction } from './extraction.ts'
 
 // Pattern parsers for templated job emails. They never claim an offer: that always goes to AI or the user.
+// An email counts only if it confirms an application or updates one. Alerts, recommendations,
+// profile-view and marketing mail are noise.
 
 const PLATFORMS: [RegExp, string, 'board' | 'ats'][] = [
   [/(^|\.)linkedin\.com$/, 'LinkedIn', 'board'],
@@ -9,6 +11,8 @@ const PLATFORMS: [RegExp, string, 'board' | 'ats'][] = [
   [/(^|\.)(wellfound\.com|angel\.co)$/, 'Wellfound', 'board'],
   [/(^|\.)instahyre\.com$/, 'Instahyre', 'board'],
   [/(^|\.)(foundit\.(in|com)|monsterindia\.com)$/, 'Foundit', 'board'],
+  [/(^|\.)hirist\.(com|tech)$/, 'HiRist', 'board'],
+  [/(^|\.)iimjobs\.com$/, 'iimjobs', 'board'],
   [/(^|\.)(greenhouse\.io|greenhouse-mail\.io)$/, 'Greenhouse', 'ats'],
   [/(^|\.)lever\.co$/, 'Lever', 'ats'],
   [/(^|\.)(myworkday\.com|myworkdayjobs\.com|workday\.com)$/, 'Workday', 'ats'],
@@ -20,12 +24,16 @@ const PLATFORMS: [RegExp, string, 'board' | 'ats'][] = [
   [/(^|\.)icims\.com$/, 'iCIMS', 'ats'],
   [/(^|\.)taleo\.net$/, 'Taleo', 'ats'],
 ]
+// Hiring platforms that run their careers page on someone else's tracking system.
+const SITES: [RegExp, string][] = [[/tavolingo|tavo ?data/i, 'TavoLingo']]
+// Senders that only ever send content or marketing, never an application update.
+const NOISE_SENDERS = /(^|\.)(ambitionbox\.com|topresume\.com)$/
 
 export function parseSender(from: string) {
   const address = (/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from).trim().toLowerCase()
   const name = /^\s*"?([^"<]*?)"?\s*</.exec(from)?.[1].trim() ?? ''
   const at = address.lastIndexOf('@')
-  return { name, local: address.slice(0, Math.max(at, 0)), domain: address.slice(at + 1) }
+  return { name, local: address.slice(0, Math.max(at, 0)), domain: address.slice(at + 1), address }
 }
 
 export function platformOf(from: string) {
@@ -34,20 +42,42 @@ export function platformOf(from: string) {
   return hit ? { name: hit[1], kind: hit[2] } : null
 }
 
+/**
+ * "Platform" is where the user applied. A tracking system (Lever, Workday…) on a company's careers page
+ * is not a platform: the platform is the careers site, and the tracking system is kept separately.
+ */
+export function sourceOf(email: Pick<Email, 'from' | 'links'>): { platform: string; ats: string | null; board: boolean } {
+  const p = platformOf(email.from)
+  if (p?.kind === 'board') return { platform: p.name, ats: null, board: true }
+  const site = SITES.find(([re]) => re.test(email.from) || email.links.some((l) => re.test(l)))
+  return { platform: site?.[1] ?? 'Company website', ats: p?.name ?? null, board: false }
+}
+
 const NOISE =
-  /job alerts?\b|jobs? (you may|for you|matching|based on|similar)|recommended (jobs?|for you)|new jobs?\b|\d+\+? (new )?(jobs?|openings)|\bis hiring\b|\bare hiring\b|newsletter|digest|verify your|verification code|\botp\b|password|people you may know|(viewed|views of) your profile|profile (view|strength|update)|wants to connect|webinar/i
+  /job alerts?\b|jobs? (you may|for you|matching|based on|similar)|recommended (jobs?|for you)|new jobs?\b|\d+\+? (new )?(jobs?|openings)|\bis hiring\b|\bare hiring\b|newsletter|digest|verify your|verification code|\botp\b|password|people you may know|(viewed|views of|viewing|checking) your profile|profile (views?|strength|update|was viewed|has been viewed)|wants to connect|webinar|invit(ed|ation|es you) to apply|apply to these|jobs? (to apply|you can apply)|top jobs|pick (your )?jobs|(hand-?)?picked (jobs|for you)|curated jobs|interview (questions|tips|experiences?)|salary (insights|report)/i
+// "You applied to 4 jobs", "Applications sent": one summary for many jobs, never imported.
+const SUMMARY =
+  /\b(applied (to|for) \d+ (jobs|positions|roles|companies)|\d+ (applications|jobs) (were |have been )?(sent|submitted|applied)|applications sent\b|application (summary|report)\b)/i
+// Walk-ins and hiring drives the user may never have applied to: kept only if they continue a known thread.
+const WALK_IN = /walk-?\s?in|hiring drive|recruitment drive|mega drive|virtual drive|campus drive/i
+
 const CONFIRM_SUBJECT =
-  /thank(s| you) for (applying|your application|your interest)|application (was |has been |is )?(successfully )?(sent|received|submitted|confirmation)|^indeed application:|\byou(('ve| have)? successfully)? applied|we('ve| have)? received your application/i
+  /thank(s| you) for (applying|your (job )?application|your interest)|application (was |has been |is )?(successfully )?(sent|received|submitted|confirmation|acknowledg\w*)|^indeed application:|\byou(('ve| have)? successfully)? applied|we('ve| have)? received your application|confirming (the )?receipt/i
 const ACK =
-  /thank(s| you) for (applying|your application|submitting your application|your interest in)|received your (job )?application|application (was |has been |is )?(successfully )?(received|submitted|sent)|items were sent to|\byou(('ve| have)? successfully| have) applied|application was viewed/i
+  /thank(s| you) for (applying|your application|submitting your application|your interest in)|received your (job )?application|application (was |has been |is )?(successfully )?(received|submitted|sent)|items were sent to|\byou(('ve| have)? successfully| have)? applied (to|for)\b|\byou(('ve| have)? successfully| have) applied|application was viewed|confirm(ing)? (the )?receipt of your|added (you |your (profile|application|cv|resume) )?to (our|the) (talent |candidate |hiring )?pipeline/i
 const REJECT =
-  /\bnot (be )?(moving|proceeding|progressing|move|proceed|progress) (forward|ahead|further|with)|with (other|another) (candidate|applicant)s?|decided not to|not been (selected|shortlisted|successful)|(was|were) not (selected|shortlisted|successful)|no longer (under|in|being) consider|position has been filled|regret to inform/i
+  /\bnot (be )?(moving|proceeding|progressing|move|proceed|progress) (forward|ahead|further|with)|with (other|another) (candidate|applicant)s?|decided not to|not been (selected|shortlisted|successful)|(was|were) not (selected|shortlisted|successful)|no longer (under|in|being) consider|regret to inform/i
+// The employer filled or removed the job: not a rejection of the user.
+const CLOSED =
+  /position (has been |was |is )?(already )?(filled|closed)|(job|position|posting|role|opening|requisition|vacancy) (you applied (to|for) )?(is |has been |was )?(now )?(no longer (available|open|active)|closed|cancelled|canceled|withdrawn|removed|put on hold)|(recruiter|employer|company|hiring team) (has )?(removed|closed|withdrawn) (this|the) (job|position|posting|opening)|no longer accepting applications/i
 const INTERVIEW =
-  /invit(e|ing|ation)\b[^.\n]{0,40}\binterview\b|schedule (an|your|the) (\w+ ){0,3}interview|interview (has been |is )?(scheduled|confirmed|invitation)/i
+  /invit(e|ing|ation)\b[^.\n]{0,40}\binterview\b|schedule (an|your|the) (\w+ ){0,3}interview|interview (has been |is )?(scheduled|confirmed|invitation)|complete (your|the) (\w+ ){0,2}interview/i
 const ASSESS =
-  /(complete|take|start|invited? (you )?to)\b[^.\n]{0,60}\b(assessment|coding (test|challenge)|online test|hackerrank|codility|hackerearth|take-home)\b|(assessment|coding (test|challenge)|online test) (invitation|invite|link)/i
+  /(complete|take|start|invited? (you )?to)\b[^.\n]{0,60}\b(assessment|coding (test|challenge)|online test|hackerrank|codility|hackerearth|take-home)\b|(assessment|coding (test|challenge)|online test) (invitation|invite|link)|assessment (will be |has been |is )?assigned|assigned (you )?(an|the|your) assessment/i
+const SHORTLIST =
+  /\bshortlisted\b|moved (you |your (profile|application) )?(forward |ahead )?to the next (round|stage|step)|(selected|chosen|cleared|qualified) for the next (round|stage|step)/i
 const JOB_SIGNAL =
-  /\b(application|applied|applying|applicant|candidate|candidature|recruit\w*|hiring|interview\w*|assessment|shortlist\w*|job offer|offer letter|requisition)\b/i
+  /\b(application|applied|applying|applicant|candidate|candidature|recruit\w*|hiring|interview\w*|assessment|shortlist\w*|job offer|offer letter|requisition|position|vacancy)\b/i
 
 /** True if the pattern occurs outside a conditional sentence ("if you are selected, we will schedule an interview"). */
 function states(re: RegExp, text: string) {
@@ -58,8 +88,9 @@ function states(re: RegExp, text: string) {
 }
 
 const ROLE =
-  /\b(engineer|developer|analyst|manager|intern|internship|designer|scientist|consultant|associate|lead|specialist|architect|administrator|executive|trainee|officer|tester|programmer|sde|head|director|representative)\b/i
-const NOT_A_COMPANY = /^(us|you|this|that|a|an|your|we|be|it|any|all|other|another)\b|^[a-z]{0,4}[-_]?\d+$/i
+  /\b(engineer|developer|analyst|manager|intern|internship|designer|scientist|consultant|associate|lead|specialist|architect|administrator|executive|trainee|officer|tester|programmer|sde|head|director|representative|raters?|trainers?|transcriptionist|annotator|professionals?)\b/i
+const TEAM_WORDS = '(hiring|recruiting|recruitment|resourcing|talent( acquisition| attraction( and acquisition)?)?|careers?|hr|people|jobs) team'
+const NOT_A_COMPANY = new RegExp(`^(us|you|this|that|a|an|your|we|be|it|any|all|other|another)\\b|^[a-z]{0,4}[-_]?\\d+$|^${TEAM_WORDS}$`, 'i')
 
 function clean(s: string | undefined, max: number) {
   const v = s
@@ -67,6 +98,7 @@ function clean(s: string | undefined, max: number) {
     .replace(/^(the|our)\s+/i, '')
     .split(/[!|]|[.,;:](?=\s|$)|\s[-–—]\s/)[0]
     .replace(/\s+(position|role|job|opening)$/i, '')
+    .replace(new RegExp(`\\s+${TEAM_WORDS}$`, 'i'), '') // "Acme Hiring team" -> "Acme"
     .replace(/^["'“”‘’*\s]+|["'“”‘’*\s]+$/g, '')
   return v && v.length > 1 && v.length <= max ? v : null
 }
@@ -116,14 +148,63 @@ function titleFromBlock(text: string, company: string) {
   return t && t.length <= 120 && !/[.!?:]$|application|^(hi|hello|dear)\b/i.test(t) ? t : null
 }
 
-function companyFromSender(from: string) {
+/** "Job title: X" lines, or a list after "the following positions". Two or more distinct roles = several applications. */
+export function findRoles(text: string): string[] {
+  const roles: string[] = []
+  const add = (raw: string) => {
+    const v = clean(raw.replace(/^[\s•*·▪◦-]+|^\d+[.)]\s*/g, ''), 120)
+    if (v && ROLE.test(v) && !roles.some((r) => r.toLowerCase() === v.toLowerCase())) roles.push(v)
+  }
+  for (const m of text.matchAll(/^\s*(?:job title|position(?: title)?|role|requisition title|job)\s*[:–-]\s*(.{3,120})$/gim)) add(m[1])
+  const list = /following (?:positions?|roles?|jobs?|requisitions?|opportunities|openings)[^\n]*\n([\s\S]{0,1500})/i.exec(text)
+  if (list) {
+    let found = 0
+    for (const line of list[1].split('\n')) {
+      if (!line.trim()) continue
+      const before = roles.length
+      add(line)
+      if (roles.length > before) found++
+      else if (found > 0 || line.length > 120) break
+    }
+  }
+  return roles.length >= 2 ? roles.slice(0, 20) : []
+}
+
+const titleCase = (s: string) => s.replace(/[-_.]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+const USELESS_NAME = /no-?reply|do.?not.?reply|notifications?|^(workday|greenhouse|lever|workable|smartrecruiters|ashby|rippling|keka|icims|taleo)$|[_@]/i
+
+/** The company behind a tracking-system email: the sender name, or the Workday tenant ("acme@myworkday.com"). */
+function companyFromAtsSender(from: string) {
   const { name, local, domain } = parseSender(from)
-  if (/myworkday/.test(domain) && !/no-?reply|workday|notification/.test(local)) return clean(local, 80)
-  const v = clean(
-    name.replace(/\b(recruiting|recruitment|careers?|talent( acquisition)?|hiring|team|hr|jobs|no-?reply|notifications?)\b/gi, '').trim(),
-    80,
-  )
-  return v && !/greenhouse|lever|workday|smartrecruiters|ashby|workable|rippling|keka|icims|taleo|@/i.test(v) ? v : null
+  const fromName = clean(name.replace(/\b(recruiting|recruitment|careers?|talent( acquisition)?|hiring|team|hr|jobs|no-?reply|notifications?)\b/gi, ' ').trim(), 80)
+  if (fromName && !USELESS_NAME.test(fromName)) return fromName
+  if (/myworkday/.test(domain) && !/no-?reply|workday|notification/.test(local)) return clean(titleCase(local), 80)
+  return null
+}
+
+/** The registrable part of a domain: "jobs.acme.co.in" -> "acme". */
+function domainLabel(domain: string) {
+  const parts = domain.split('.')
+  const i = parts.length >= 3 && /^(co|com|ac|org|net|gov)$/.test(parts[parts.length - 2]) ? parts.length - 3 : parts.length - 2
+  return parts[Math.max(i, 0)] ?? ''
+}
+
+/** A company emailing from its own domain: the sender name if it says something, else the domain. */
+function companyFromSiteSender(from: string) {
+  const { name, domain } = parseSender(from)
+  const fromName = clean(name.replace(new RegExp(`\\b${TEAM_WORDS}\\b|\\b(talent acquisition|talent attraction( and acquisition)?|recruiting|recruitment|careers?|no-?reply)\\b`, 'gi'), ' ').replace(/\s+/g, ' ').trim(), 80)
+  if (fromName && !USELESS_NAME.test(fromName) && !/@/.test(fromName)) return fromName
+  const label = domainLabel(domain)
+  return label.length >= 2 ? titleCase(label) : null
+}
+
+const squash = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+/** The email comes from the company's own domain, so the company name can be trusted. */
+function fromOwnDomain(company: string, from: string) {
+  const label = squash(domainLabel(parseSender(from).domain))
+  const c = squash(company)
+  const first = squash(company.split(/\s+/)[0] ?? '')
+  return label.length >= 2 && (c === label || c.startsWith(label) || (first.length >= 3 && label.includes(first)))
 }
 
 function jobUrl(links: string[]) {
@@ -138,46 +219,59 @@ function jobUrl(links: string[]) {
 
 export type RulesResult =
   | { kind: 'match'; data: Extraction }
-  | { kind: 'ignore' }
+  | { kind: 'ignore'; unlessKnownThread?: boolean }
   | { kind: 'unknown'; company: string | null }
 
 export function parseWithRules(email: Email): RulesResult {
+  const { domain } = parseSender(email.from)
   const platform = platformOf(email.from)
+  const source = sourceOf(email)
   const body = email.text.slice(0, 6000)
   const all = `${email.subject}\n\n${body}`
   const confirm = CONFIRM_SUBJECT.test(email.subject)
+  if (NOISE_SENDERS.test(domain)) return { kind: 'ignore' }
+  if (SUMMARY.test(email.subject)) return { kind: 'ignore' }
   if (!confirm && NOISE.test(email.subject)) return { kind: 'ignore' }
   if (!JOB_SIGNAL.test(all)) return { kind: 'ignore' }
+  if (!confirm && WALK_IN.test(email.subject)) return { kind: 'ignore', unlessKnownThread: true }
 
   let type: EventType | null = null
   if (states(REJECT, all)) type = 'rejected'
+  else if (states(CLOSED, all)) type = 'position_closed'
   else if (!confirm && states(INTERVIEW, all)) type = 'interview'
   else if (!confirm && states(ASSESS, all)) type = 'assessment'
+  else if (!confirm && states(SHORTLIST, all)) type = 'shortlisted'
   else if (confirm || states(ACK, all)) {
     type = platform?.kind === 'board' && !/viewed/i.test(email.subject) ? 'applied' : 'acknowledged'
   }
 
   const names = findNames(email)
-  const company = names.company ?? (platform?.kind === 'ats' ? companyFromSender(email.from) : null)
-  // From an unknown sender only trust confirmations and rejections; the rest needs AI or the user.
-  const trusted = platform !== null || confirm || type === 'rejected'
+  const company = names.company
+    ?? (platform?.kind === 'ats' ? companyFromAtsSender(email.from) : platform ? null : companyFromSiteSender(email.from))
+  // From an unknown sender trust confirmations, rejections and closures, or a company writing from its own domain.
+  const trusted = platform !== null || confirm || type === 'rejected' || type === 'position_closed' ||
+    (company !== null && fromOwnDomain(company, email.from))
   if (!type || !company || !trusted) return { kind: 'unknown', company }
 
+  const roles = findRoles(body)
   return {
     kind: 'match',
     data: {
       event_type: type,
       company,
-      job_title: names.title ?? (platform?.kind === 'board' ? titleFromBlock(body, company) : null),
+      job_title: roles[0] ?? names.title ?? (platform?.kind === 'board' ? titleFromBlock(body, company) : null),
       location: null,
       work_mode: null,
-      requisition_id:
+      // One ID for several roles would merge them again when matching, so it is dropped then.
+      requisition_id: roles.length > 1 ? null :
         /\b(?:req(?:uisition)?|job)\s*(?:id|no\.?|number|#)\s*[:#]?\s*([A-Z]{0,4}[-_]?\d{3,12})\b/i.exec(all)?.[1] ?? null,
       recruiter_name: null,
       recruiter_email: null,
       job_url: jobUrl(email.links),
-      platform: platform?.name ?? 'Company website',
+      platform: source.platform,
+      ats: source.ats,
       confidence: platform ? 0.9 : 0.75,
+      ...(roles.length > 1 && { roles }),
     },
   }
 }

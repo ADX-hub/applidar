@@ -34,6 +34,23 @@ export default function Settings() {
   }, [])
   useEffect(() => { void act(load) }, [act, load])
 
+  const rescan = () => act(async () => {
+    let processed = 0
+    let matched = 0
+    for (let first = true; ; first = false) {
+      const r = await callFunction<{ processed: number; matched: number; remaining: number; warning: string | null; needsReconnect: boolean }>(
+        'sync', { mode: 'rescan', start: first })
+      processed += r.processed
+      matched += r.matched
+      const summary = `Re-scan: ${processed} emails read again, ${matched} applications updated.`
+      if (r.needsReconnect || r.warning) return { tone: 'warn', text: `${summary} ${r.warning ?? ''}` }
+      if (r.remaining === 0 || r.processed === 0) {
+        return { tone: 'ok', text: `${summary} Anything that no longer looks like an application is marked "Needs review"; nothing was deleted.` }
+      }
+      setNote({ tone: 'ok', text: `${summary} ${r.remaining} to go…` })
+    }
+  })
+
   const resetKey = () => { setKey(''); setModels([]); setModel('') }
   const disconnect = () => act(async () => {
     const { revoked } = await callFunction<{ revoked: boolean }>('google-oauth', { action: 'disconnect' })
@@ -73,6 +90,15 @@ export default function Settings() {
               <Button variant="danger" disabled={busy} onClick={disconnect}>Disconnect</Button>
             </div>
           ) : <Button disabled={busy} onClick={() => act(connectGmail)}>Connect Gmail</Button>}
+          {data.google?.status === 'active' && data.google.last_synced_at && (
+            <div className="space-y-2 border-t border-line pt-3">
+              <p className="text-muted">
+                Read the emails already imported again with the latest rules (and AI, if set up). Only fields you haven't
+                edited are corrected. Nothing is duplicated or deleted, and emails you've deleted in Gmail are skipped.
+              </p>
+              <Button variant="outline" disabled={busy} onClick={rescan}>{busy ? 'Please wait…' : 'Re-scan with latest rules'}</Button>
+            </div>
+          )}
           {!data.google?.last_synced_at && (
             <Field label="How far back should the first sync look?">
               <Select value={days} disabled={busy} onChange={(e) => {

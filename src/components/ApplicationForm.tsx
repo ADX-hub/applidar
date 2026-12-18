@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { APP_COLUMNS, check, message, PLATFORMS, STATUSES, type Application } from '../lib/data'
+import { APP_COLUMNS, check, message, PLATFORMS, STATUSES, statusLabel, type Application } from '../lib/data'
 import { supabase } from '../lib/supabase'
 import { Alert, Button, Field, Input, Select, Textarea } from './ui'
 
@@ -59,8 +59,8 @@ export default function ApplicationForm({ initial, onSaved, onClose }: {
             <Select name="platform" defaultValue={initial.platform ?? 'Other'}>{platforms.map((p) => <option key={p}>{p}</option>)}</Select>
           </Field>
           <Field label="Status">
-            <Select name="status" defaultValue={initial.status ?? 'applied'} className="capitalize">
-              {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            <Select name="status" defaultValue={initial.status ?? 'applied'}>
+              {STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
             </Select>
           </Field>
           <Field label="Applied on *"><Input name="applied_at" type="date" required defaultValue={localDay(initial.applied_at)} /></Field>

@@ -5,7 +5,7 @@ import { A, B, as, createDb } from './db.ts'
 let db: PGlite
 let appB: string
 const TABLES = ['profiles', 'google_connections', 'oauth_states', 'ai_credentials', 'applications',
-  'application_events', 'processed_messages', 'sync_runs']
+  'application_events', 'processed_messages', 'sync_runs', 'ignore_rules']
 const SECRET = ['google_connections', 'oauth_states', 'ai_credentials']
 
 beforeAll(async () => {
@@ -17,6 +17,7 @@ beforeAll(async () => {
     await db.query(`insert into processed_messages (user_id, gmail_message_id) values ($1, 'm1')`, [u])
     await db.query(`insert into sync_runs (user_id, trigger) values ($1, 'manual')`, [u])
     await as(db, 'authenticated', u, `insert into applications (company) values ('Co')`)
+    await as(db, 'authenticated', u, `insert into ignore_rules (sender, subject_contains) values ('news.example', 'top jobs')`)
   }
   appB = (await db.query<{ id: string }>('select id from applications where user_id = $1', [B])).rows[0].id
 })
@@ -57,6 +58,12 @@ test('my_integrations returns own safe fields only', async () => {
   expect(JSON.stringify(r)).not.toContain(B)
   expect(JSON.stringify(r)).not.toContain('cipher')
   await expect(as(db, 'anon', null, 'select my_integrations()')).rejects.toThrow(/permission denied/)
+})
+
+test('ignore rules: values that could break a Gmail search are refused', async () => {
+  for (const [sender, subject] of [['a b@x.com', null], ['x.com} OR {', null], ['x.com', 'say "hi"']]) {
+    await expect(as(db, 'authenticated', A, `insert into ignore_rules (sender, subject_contains) values ($1, $2)`, [sender, subject])).rejects.toThrow(/check constraint/)
+  }
 })
 
 test('clients cannot call the internal functions', async () => {

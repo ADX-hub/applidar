@@ -99,7 +99,7 @@ export default function Dashboard() {
                 <span className="font-medium">{m.company_guess ?? m.sender_domain ?? 'Unknown sender'}</span>
                 <span className="text-muted">email from {m.sender_domain ?? 'unknown'}, {formatDate(m.received_at)}</span>
                 <span className="ml-auto flex flex-wrap items-center gap-2">
-                  <a className="px-2 underline" target="_blank" rel="noreferrer" href={gmailLink(m.gmail_message_id, integrations.google?.email)}>Open in Gmail</a>
+                  <a className="px-2 underline" target="_blank" rel="noreferrer" href={gmailLink(m, integrations.google?.email)}>Open in Gmail</a>
                   <Button variant="outline" onClick={() => setForm({ initial: { company: m.company_guess ?? '', applied_at: m.received_at ?? undefined }, from: m })}>Add</Button>
                   <Button variant="outline" onClick={() => act(() => setMessageResult(m.gmail_message_id, 'ignored'))}>Dismiss</Button>
                 </span>
