@@ -3,7 +3,7 @@
 import { FunctionsHttpError } from '@supabase/supabase-js'
 
 type Row = Record<string, unknown>
-type Result = { data: unknown; error: null | { message: string } }
+type Result = { data: unknown; error: null | { message: string }; count?: number }
 
 const DAY = 86_400_000
 const ago = (days: number, hour = 10) => {
@@ -22,13 +22,13 @@ const SAMPLE: [string, string, string, string, number, number, string | null, st
   ['Orchid Health', 'Full Stack Developer', 'Lever', 'applied', 4, 4, 'Hyderabad', 'hybrid'],
   ['Tidewater Finance', 'Backend Engineer (Node.js)', 'Workday', 'applied', 6, 6, 'Mumbai', 'onsite'],
   ['Pinecrest Studio', 'React Developer', 'Wellfound', 'interview', 18, 1, 'Remote', 'remote'],
-  ['Larkspur AI', 'ML Engineer', 'LinkedIn', 'rejected', 40, 25, 'Bengaluru', 'hybrid'],
+  ['Larkspur AI', 'ML Engineer', 'LinkedIn', 'position_closed', 40, 25, 'Bengaluru', 'hybrid'],
   ['Copperleaf Retail', 'Associate Software Engineer', 'Indeed', 'applied', 2, 2, 'Chennai', 'onsite'],
   ['Silverline Logistics', 'Platform Engineer', 'Instahyre', 'withdrawn', 29, 15, 'Gurugram', 'hybrid'],
   ['Meridian Cloud', 'DevOps Engineer', 'Company website', 'applied', 9, 9, 'Remote', 'remote'],
   ['Harbor & Finch', 'Product Engineer', 'Referral', 'offer', 45, 1, 'Bengaluru', 'hybrid'],
   ['Quartz Mobility', 'Android Developer', 'Foundit', 'rejected', 26, 19, 'Noida', 'onsite'],
-  ['Juniper Edtech', 'Frontend Developer', 'Naukri', 'applied', 11, 11, 'Kolkata', 'hybrid'],
+  ['Juniper Edtech', 'Frontend Developer', 'Naukri', 'shortlisted', 11, 4, 'Kolkata', 'hybrid'],
   ['Alder Security', 'Security Engineer', 'Greenhouse', 'assessment', 8, 5, 'Remote', 'remote'],
   ['Saffron Foods', 'Software Developer', 'LinkedIn', 'applied', 15, 15, 'Pune', null],
   ['Redwood Games', 'Gameplay Programmer', 'Lever', 'rejected', 50, 38, 'Hyderabad', 'onsite'],
@@ -41,18 +41,28 @@ const SAMPLE: [string, string, string, string, number, number, string | null, st
 function seed() {
   const applications: Row[] = []
   const application_events: Row[] = []
-  for (const [company, job_title, platform, status, applied, changed, location, work_mode] of SAMPLE) {
+  let mail = 0
+  const email = () => ({ gmail_message_id: `demo-gm-${++mail}`, rfc822_message_id: `demo-${mail}@mail.example` })
+  for (const [company, job_title, source, status, applied, changed, location, work_mode] of SAMPLE) {
     const appId = id()
+    // Tracking systems are not platforms: the platform is the company's careers site.
+    const ats = ['Greenhouse', 'Lever', 'Workday'].includes(source) ? source : null
+    const platform = ats ? 'Company website' : source
+    const manual = platform === 'Referral'
     applications.push({
-      id: appId, company, job_title, platform, status, location, work_mode,
+      id: appId, company, job_title, platform, ats, status, location, work_mode,
+      user_edited: manual ? ['company', 'job_title', 'platform', 'applied_at'] : [],
       applied_at: ago(applied), status_at: ago(changed, 15), job_url: null, requisition_id: null,
       recruiter_name: null, recruiter_email: null, notes: null, needs_review: false,
       next_action_date: status === 'interview' ? ago(-3).slice(0, 10) : null,
     })
-    const source = platform === 'Referral' ? 'manual' : 'rules'
-    application_events.push({ id: id(), application_id: appId, event_type: 'applied', event_at: ago(applied), details: `Applied through ${platform}`, source, gmail_message_id: null })
+    const none = { gmail_message_id: null, rfc822_message_id: null }
+    application_events.push({ id: id(), application_id: appId, event_type: manual ? 'applied' : 'acknowledged', event_at: ago(applied),
+      details: manual ? 'Added manually' : null, source: manual ? 'manual' : 'rules', ...(manual ? none : email()) })
     if (status !== 'applied') {
-      application_events.push({ id: id(), application_id: appId, event_type: status, event_at: ago(changed, 15), details: null, source: status === 'offer' || status === 'withdrawn' ? 'manual' : 'rules', gmail_message_id: null })
+      const byHand = status === 'offer' || status === 'withdrawn'
+      application_events.push({ id: id(), application_id: appId, event_type: status, event_at: ago(changed, 15),
+        details: byHand ? 'Status changed manually' : null, source: byHand ? 'manual' : 'rules', ...(byHand ? none : email()) })
     }
   }
   // One unclear result, so the review list has something in it.
@@ -61,15 +71,18 @@ function seed() {
     applications,
     application_events,
     processed_messages: [
-      { gmail_message_id: 'demo-msg-1', gmail_thread_id: null, sender_domain: 'careers.example.com', company_guess: 'Fernbrook Energy', received_at: ago(1), result: 'needs_review' },
-      { gmail_message_id: 'demo-msg-2', gmail_thread_id: null, sender_domain: 'mail.example.org', company_guess: null, received_at: ago(3), result: 'needs_review' },
+      { gmail_message_id: 'demo-msg-1', gmail_thread_id: null, sender_domain: 'careers.example.com', company_guess: 'Fernbrook Energy', received_at: ago(1), result: 'needs_review', rfc822_message_id: null },
+      { gmail_message_id: 'demo-msg-2', gmail_thread_id: null, sender_domain: 'mail.example.org', company_guess: null, received_at: ago(3), result: 'needs_review', rfc822_message_id: null },
     ] as Row[],
+    ignore_rules: [] as Row[],
     profiles: [{ user_id: 'demo-user', initial_sync_days: 90 }] as Row[],
   }
 }
 
 class Query implements PromiseLike<Result> {
-  private filters: [string, unknown][] = []
+  private filters: ((r: Row) => boolean)[] = []
+  private head = false
+  private counted = false
   private sorts: [string, boolean][] = []
   private from = 0
   private to = Infinity
@@ -79,11 +92,17 @@ class Query implements PromiseLike<Result> {
 
   constructor(private rows: Row[]) {}
 
-  select(_columns?: string) { return this }
+  select(_columns?: string, opts?: { count?: 'exact'; head?: boolean }) {
+    this.counted = opts?.count === 'exact'
+    this.head = opts?.head === true
+    return this
+  }
   insert(values: Row) { this.op = 'insert'; this.values = values; return this }
   update(values: Row) { this.op = 'update'; this.values = values; return this }
   delete() { this.op = 'delete'; return this }
-  eq(column: string, value: unknown) { this.filters.push([column, value]); return this }
+  eq(column: string, value: unknown) { this.filters.push((r) => r[column] === value); return this }
+  in(column: string, values: unknown[]) { this.filters.push((r) => values.includes(r[column])); return this }
+  not(column: string, _op: 'is', _value: null) { this.filters.push((r) => r[column] != null); return this }
   order(column: string, opts?: { ascending?: boolean }) { this.sorts.push([column, opts?.ascending ?? true]); return this }
   range(from: number, to: number) { this.from = from; this.to = to; return this }
   limit(n: number) { this.to = this.from + n - 1; return this }
@@ -92,10 +111,10 @@ class Query implements PromiseLike<Result> {
 
   private run(): Result {
     const now = new Date().toISOString()
-    const match = (r: Row) => this.filters.every(([c, v]) => r[c] === v)
+    const match = (r: Row) => this.filters.every((f) => f(r))
     let out: Row[]
     if (this.op === 'insert') {
-      const row: Row = { id: id(), needs_review: false, status_at: now, ...this.values }
+      const row: Row = { id: id(), needs_review: false, status_at: now, user_edited: [], ats: null, ...this.values }
       if (!('event_at' in row) && 'event_type' in row) row.event_at = now
       if ('event_type' in row) row.source ??= 'manual'
       this.rows.push(row)
@@ -112,6 +131,7 @@ class Query implements PromiseLike<Result> {
     } else {
       out = this.rows.filter(match)
     }
+    const total = out.length
     out = [...out].sort((a, b) => {
       for (const [c, asc] of this.sorts) {
         const x = String(a[c] ?? ''), y = String(b[c] ?? '')
@@ -119,6 +139,7 @@ class Query implements PromiseLike<Result> {
       }
       return 0
     }).slice(this.from, this.to + 1).map((r) => ({ ...r }))
+    if (this.counted) return { data: this.head ? null : out, error: null, count: total }
     if (this.mode === 'many') return { data: out, error: null }
     if (out.length === 1) return { data: out[0], error: null }
     if (this.mode === 'maybe' && out.length === 0) return { data: null, error: null }

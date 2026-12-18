@@ -75,6 +75,21 @@ export async function loadApplications() {
   }
 }
 
+export interface LatestEmail { gmail_message_id: string; rfc822_message_id: string | null }
+
+/** The most recent email behind each application, for the Gmail button in the list. */
+export async function loadLatestEmails() {
+  const latest = new Map<string, LatestEmail>()
+  for (let from = 0; ; from += 1000) {
+    const page = check(await supabase.from('application_events')
+      .select('application_id, gmail_message_id, rfc822_message_id')
+      .not('gmail_message_id', 'is', null)
+      .order('event_at', { ascending: false }).order('id').range(from, from + 999)) as (LatestEmail & { application_id: string })[]
+    for (const e of page) if (!latest.has(e.application_id)) latest.set(e.application_id, e)
+    if (page.length < 1000) return latest
+  }
+}
+
 export const loadReview = async () =>
   check(await supabase.from('processed_messages')
     .select('gmail_message_id, gmail_thread_id, sender_domain, company_guess, received_at, rfc822_message_id')

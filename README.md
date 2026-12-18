@@ -15,11 +15,14 @@ JobTrail reads only job-related emails (application confirmations, rejections, i
 ## Features
 
 - **Gmail sync:** manual, plus once a day automatically. A narrow Gmail search means unrelated mail is never opened. Duplicates are skipped.
-- **Rules first, AI second:** templates from LinkedIn, Naukri, Indeed, Wellfound, Instahyre, Foundit, Greenhouse, Lever, Workday, SmartRecruiters, Ashby, Workable and others are parsed without AI. For the rest you can add a Gemini, Claude or OpenAI key, or use none.
+- **Rules first, AI second:** templates from LinkedIn, Naukri, Indeed, Wellfound, Instahyre, Foundit, HiRist, company careers sites and tracking systems (Greenhouse, Lever, Workday, SmartRecruiters, Ashby, Workable and others) are parsed without AI. For the rest you can add a Gemini, Claude or OpenAI key, or use none. Alerts, recommendations and profile-view mail are skipped.
+- **Your history is permanent:** deleting an email in Gmail never changes what JobTrail saved. Follow-up emails are matched using saved data, and "Open in Gmail" also finds emails in Trash.
+- **Your edits win:** fields you typed are never overwritten by a sync.
+- **Re-scan with latest rules:** reads the emails already imported again after a parser update. It corrects only fields you haven't edited and never duplicates or deletes anything.
 - **Careful with status:** rules never mark an offer. Offers and low-confidence results are saved to history, but the status only changes after you confirm.
-- **Dashboard:** counts by status, a chart by platform, search and filters, and CSV export.
+- **Dashboard:** counts by status (Applied, Shortlisted / Next round, Assessment pending, Interview scheduled, Offer, Rejected, Position closed, Withdrawn), a chart by platform, search and filters, CSV export, and a Gmail button on every row.
 - **Per-application history**, plus adding, editing and deleting by hand, and notes.
-- **Needs review list** for emails the app couldn't read with confidence.
+- **Needs review list** for emails the app couldn't read with confidence. Each one can be added as an application, attached to an existing one, or ignored, optionally with a rule that ignores emails like it from then on.
 
 ## Privacy and security
 

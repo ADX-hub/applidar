@@ -55,7 +55,7 @@ export default function ApplicationDetail() {
   }
 
   if (app === undefined) return error ? <Alert>{error}</Alert> : <p className="text-muted">Loading…</p>
-  if (app === null) return <p>Application not found. <Link to="/" className="underline">Back to dashboard</Link></p>
+  if (app === null) return <p>Application not found. <Link to="/" className="underline">Back to applications</Link></p>
 
   const facts: [string, string | null][] = [
     ['Applied', formatDate(app.applied_at)], ['Platform', app.platform], ['Location', app.location], ['Work mode', app.work_mode],
@@ -65,7 +65,7 @@ export default function ApplicationDetail() {
   ]
   return (
     <div className="space-y-5">
-      <Link to="/" className="text-sm text-muted underline">← Dashboard</Link>
+      <Link to="/" className="text-sm text-muted underline">← Applications</Link>
       <div className="flex flex-wrap items-center gap-3">
         <div>
           <h1 className="text-xl font-semibold">{app.company}</h1>
