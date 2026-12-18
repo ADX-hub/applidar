@@ -9,9 +9,15 @@ Email+password auth, Gmail connect/disconnect, manual + daily sync with dedup, r
 All v1 code is written. Verified locally: 65 tests pass, build/lint/`deno check` clean, UI driven in a real browser against a **mocked** API.
 Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-ups off), secrets and all four Edge Functions are deployed. Checked live: RLS on every table, no client access to secret tables, cron jobs active, functions return 401 without a login.
 2026-12-18: demo mode (`?demo` or `VITE_DEMO=true`, in-memory fictional data), README with screenshots (`docs/screenshots`, taken from demo mode), more ATS senders (SmartRecruiters, Ashby, Workable, Rippling, Keka, iCIMS, Taleo) and job-alert senders excluded from the Gmail search. 74 tests pass.
+2026-12-19: feedback round 1 (`docs/feedback-round-1.md`, kept out of git because it names real employers) built and tested, 103 tests pass:
+- Core: email history is permanent, matching uses stored data only, Message-ID stored for Gmail links that also find Trash, fields the user typed are tracked per field (`user_edited`) and never overwritten, re-scan action (Settings) that never duplicates or deletes.
+- Statuses: Shortlisted / Next round, Position closed (labels: Assessment pending, Interview scheduled).
+- Rules: noise skipped (multi-job summaries, profile views, invitations, digests, AmbitionBox, alerts, walk-ins), careers-site and HiRist confirmations imported, multi-role emails split, platform = where you applied with the ATS as a separate field, TavoLingo via Lever.
+- UI: counts in nav and tabs, Gmail button per row, review actions (add, attach, ignore + always-ignore rules).
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
 ## Next (in order)
+0. Round 1 deploy: `npx supabase db push --remote` (migration `20261219000001`), then `npx supabase functions deploy --use-api`.
 1. Done: Supabase link, migrations, config, `setup:project`, functions deploy.
 2. Done [user]: Google Cloud (Gmail API, consent screen in Testing, test user) and `npm run secrets:google`.
 3. [user] Put the publishable key in `.env.local`; create own account in dashboard > Authentication > Users (auto-confirm).
@@ -29,6 +35,8 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - New Supabase key format (`SUPABASE_SECRET_KEYS`, publishable key), with fallback to legacy.
 
 ## Open issues
+- Re-scan flags (never deletes) applications whose email no longer looks like one.
+- Review dialogs (attach, ignore) were type-checked and rendered but not clicked through in a browser.
 - Rule patterns come from general knowledge of these emails, not real samples.
 - Company career-site senders (e.g. Oracle Recruiting Cloud, SuccessFactors, own-domain career mail) are found only through the subject keywords.
 - Google Testing mode: reconnect every 7 days. Supabase free projects pause when inactive and have no backups.
