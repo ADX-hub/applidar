@@ -17,7 +17,7 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
 ## Next (in order)
-0. Round 1 deploy: `npx supabase db push --remote` (migration `20261219000001`), then `npx supabase functions deploy --use-api`.
+0. Round 1 deploy: DONE 2026-12-19 (migration `20261219000001` pushed, 4 functions redeployed, 401/403 checks pass).
 1. Done: Supabase link, migrations, config, `setup:project`, functions deploy.
 2. Done [user]: Google Cloud (Gmail API, consent screen in Testing, test user) and `npm run secrets:google`.
 3. [user] Put the publishable key in `.env.local`; create own account in dashboard > Authentication > Users (auto-confirm).
