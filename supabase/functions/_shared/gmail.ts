@@ -9,8 +9,11 @@ export class ReconnectNeeded extends Error {}
 const SENDERS = [
   'jobs-noreply@linkedin.com', 'naukri.com', 'indeed.com', 'indeedemail.com', 'wellfound.com', 'angel.co',
   'instahyre.com', 'foundit.in', 'greenhouse.io', 'greenhouse-mail.io', 'lever.co', 'myworkday.com',
-  'smartrecruiters.com', 'ashbyhq.com', 'iimjobs.com', 'hirist.com',
+  'smartrecruiters.com', 'ashbyhq.com', 'iimjobs.com', 'hirist.com', 'workablemail.com', 'ats.rippling.com',
+  'kekamail.com', 'icims.com', 'taleo.net',
 ]
+// Job-alert senders under the domains above: never an application, so never opened.
+const EXCLUDED = ['jobalert.indeed.com', 'match.indeed.com', 'jobalerts-noreply@linkedin.com']
 const SUBJECTS = [
   '"your application"', '"thank you for applying"', '"thanks for applying"', '"application received"',
   '"application for"', '"application to"', '"application status"', 'interview', 'assessment', '"coding test"',
@@ -18,7 +21,7 @@ const SUBJECTS = [
 ]
 
 export const buildQuery = (after: Date) =>
-  `{${SENDERS.map((s) => `from:${s}`).join(' ')} ${SUBJECTS.map((s) => `subject:${s}`).join(' ')}} -from:me after:${Math.floor(after.getTime() / 1000)}`
+  `{${SENDERS.map((s) => `from:${s}`).join(' ')} ${SUBJECTS.map((s) => `subject:${s}`).join(' ')}} -from:me ${EXCLUDED.map((s) => `-from:${s}`).join(' ')} after:${Math.floor(after.getTime() / 1000)}`
 
 /** GET with backoff. Returns null for 404 (message deleted since it was listed). */
 export async function gmailGet<T>(token: string, path: string): Promise<T | null> {

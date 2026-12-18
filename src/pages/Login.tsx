@@ -31,6 +31,7 @@ export default function Login() {
         </form>
       </Card>
       <p className="text-sm text-muted">JobTrail is invite-only. Ask the admin for an account or a password reset.</p>
+      <p className="text-sm"><a href="/?demo" className="underline">Try the demo</a> <span className="text-muted">with sample data, no account needed.</span></p>
     </main>
   )
 }

@@ -1,0 +1,74 @@
+# JobTrail
+
+Tracks your job applications from your Gmail, so you don't have to keep a spreadsheet.
+
+JobTrail reads only job-related emails (application confirmations, rejections, interview and assessment invites) with read-only Gmail access. It turns them into a dashboard of applications and their status history. Built-in rules handle the common templates. An optional AI model that you bring your own key for handles the rest. Anything still unclear goes to a review list for you to decide.
+
+**[Try the demo →](https://jobtrail.pages.dev/?demo)** It uses fictional sample data, needs no account, and saves nothing.
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+| Application history | Settings |
+|---|---|
+| ![Application detail](docs/screenshots/application.png) | ![Settings](docs/screenshots/settings.png) |
+
+## Features
+
+- **Gmail sync:** manual, plus once a day automatically. A narrow Gmail search means unrelated mail is never opened. Duplicates are skipped.
+- **Rules first, AI second:** templates from LinkedIn, Naukri, Indeed, Wellfound, Instahyre, Foundit, Greenhouse, Lever, Workday, SmartRecruiters, Ashby, Workable and others are parsed without AI. For the rest you can add a Gemini, Claude or OpenAI key, or use none.
+- **Careful with status:** rules never mark an offer. Offers and low-confidence results are saved to history, but the status only changes after you confirm.
+- **Dashboard:** counts by status, a chart by platform, search and filters, and CSV export.
+- **Per-application history**, plus adding, editing and deleting by hand, and notes.
+- **Needs review list** for emails the app couldn't read with confidence.
+
+## Privacy and security
+
+- Gmail access is `gmail.readonly` only. Email bodies and attachments are **never stored**. JobTrail keeps only the extracted fields and Gmail message and thread IDs.
+- Google refresh tokens and AI keys are encrypted (AES-256-GCM) inside Edge Functions. The browser never sees them.
+- Every table has row-level security, so you can only read your own rows. Token and key tables can't be read from the browser at all.
+- Email text is treated as untrusted data. The AI call has no tools, and its JSON output is checked against a schema.
+
+No app is perfectly secure. The known remaining risks are listed in [docs/SECURITY.md](docs/SECURITY.md).
+
+## Stack
+
+React + TypeScript + Vite and Tailwind CSS on Cloudflare Pages. The backend is Supabase (Postgres with RLS, Auth, Deno Edge Functions, pg_cron). Tests use Vitest, with PGlite for database and RLS tests. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Run it locally
+
+Requirements: Node 20+, Deno (for `check:functions`), a Supabase project and a Google Cloud OAuth client.
+
+```bash
+npm install
+cp .env.example .env.local   # fill in VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (public values only)
+npm run dev                  # http://localhost:5173
+```
+
+To try the UI without a backend, open http://localhost:5173/?demo.
+
+| Command | What it does |
+|---|---|
+| `npm test` | Unit, parser and database/RLS tests |
+| `npm run lint` | oxlint |
+| `npm run build` | Type check and production build |
+| `npm run check:functions` | Type-check the Edge Functions with Deno |
+
+### Backend setup (once)
+
+1. Create a Supabase project and link it: `npx supabase link`.
+2. Apply the schema and auth config: `npx supabase db push --remote` and `npx supabase config push`.
+3. Generate the encryption key and server secrets: `npm run setup:project <app URL>`.
+4. In Google Cloud, enable the Gmail API, create a Web OAuth client with the redirect URI `<app URL>/oauth/google`, then run `npm run secrets:google`.
+5. Deploy the Edge Functions: `npx supabase functions deploy --use-api`.
+
+Secrets go in Supabase secrets, never in `.env.local` or the repo. The design behind this is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Demo mode
+
+Open any page with `?demo` (for example `/?demo`), or build with `VITE_DEMO=true`. The app then uses an in-memory copy of fictional sample data instead of Supabase. No network calls are made, edits last until you reload, and Gmail actions are disabled. "Leave demo" goes back to the normal login.
+
+## Limits
+
+- Invite-only: sign-ups are off. Accounts are created by the admin.
+- While the Google OAuth app is in Testing mode, Gmail has to be reconnected every 7 days.
+- The parser is tuned to common English-language templates. Unusual emails end up in Needs review.

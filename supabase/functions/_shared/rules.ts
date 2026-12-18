@@ -12,6 +12,13 @@ const PLATFORMS: [RegExp, string, 'board' | 'ats'][] = [
   [/(^|\.)(greenhouse\.io|greenhouse-mail\.io)$/, 'Greenhouse', 'ats'],
   [/(^|\.)lever\.co$/, 'Lever', 'ats'],
   [/(^|\.)(myworkday\.com|myworkdayjobs\.com|workday\.com)$/, 'Workday', 'ats'],
+  [/(^|\.)smartrecruiters\.com$/, 'SmartRecruiters', 'ats'],
+  [/(^|\.)ashbyhq\.com$/, 'Ashby', 'ats'],
+  [/(^|\.)(workable\.com|workablemail\.com)$/, 'Workable', 'ats'],
+  [/(^|\.)rippling\.com$/, 'Rippling', 'ats'],
+  [/(^|\.)(keka\.com|kekamail\.com)$/, 'Keka', 'ats'],
+  [/(^|\.)icims\.com$/, 'iCIMS', 'ats'],
+  [/(^|\.)taleo\.net$/, 'Taleo', 'ats'],
 ]
 
 export function parseSender(from: string) {
@@ -116,7 +123,7 @@ function companyFromSender(from: string) {
     name.replace(/\b(recruiting|recruitment|careers?|talent( acquisition)?|hiring|team|hr|jobs|no-?reply|notifications?)\b/gi, '').trim(),
     80,
   )
-  return v && !/greenhouse|lever|workday|@/i.test(v) ? v : null
+  return v && !/greenhouse|lever|workday|smartrecruiters|ashby|workable|rippling|keka|icims|taleo|@/i.test(v) ? v : null
 }
 
 function jobUrl(links: string[]) {

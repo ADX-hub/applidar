@@ -8,6 +8,7 @@ Email+password auth, Gmail connect/disconnect, manual + daily sync with dedup, r
 ## State (2026-12-16)
 All v1 code is written. Verified locally: 65 tests pass, build/lint/`deno check` clean, UI driven in a real browser against a **mocked** API.
 Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-ups off), secrets and all four Edge Functions are deployed. Checked live: RLS on every table, no client access to secret tables, cron jobs active, functions return 401 without a login.
+2026-12-18: demo mode (`?demo` or `VITE_DEMO=true`, in-memory fictional data), README with screenshots (`docs/screenshots`, taken from demo mode), more ATS senders (SmartRecruiters, Ashby, Workable, Rippling, Keka, iCIMS, Taleo) and job-alert senders excluded from the Gmail search. 74 tests pass.
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
 ## Next (in order)
@@ -15,7 +16,7 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 2. Done [user]: Google Cloud (Gmail API, consent screen in Testing, test user) and `npm run secrets:google`.
 3. [user] Put the publishable key in `.env.local`; create own account in dashboard > Authentication > Users (auto-confirm).
 4. [user] Check the Google Web client has the redirect URI `http://localhost:5173/oauth/google`.
-5. Test for real: RLS with two users, connect, sync, disconnect, AI key, `select public.run_daily_sync()`. Tune `_shared/rules.ts` to real email templates.
+5. Test for real (next): RLS with two users, connect, sync, disconnect, AI key, `select public.run_daily_sync()`. Tune `_shared/rules.ts` to real email templates.
 6. Deploy: [user] `npx wrangler login`, then `npm run build` and `npx wrangler pages deploy dist --project-name jobtrail`. Then `npm run setup:project https://<name>.pages.dev`, add `https://<name>.pages.dev/oauth/google` as a redirect URI, and change `site_url` in `supabase/config.jsonc`.
 
 ## Decisions since Phase 1
@@ -29,5 +30,6 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 
 ## Open issues
 - Rule patterns come from general knowledge of these emails, not real samples.
+- Company career-site senders (e.g. Oracle Recruiting Cloud, SuccessFactors, own-domain career mail) are found only through the subject keywords.
 - Google Testing mode: reconnect every 7 days. Supabase free projects pause when inactive and have no backups.
 - Account deletion is not in v1: delete the user in the Supabase dashboard (data cascades) after disconnecting Gmail.

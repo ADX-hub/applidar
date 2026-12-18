@@ -4,7 +4,7 @@ export const STATUSES = ['applied', 'assessment', 'interview', 'offer', 'rejecte
 export type Status = (typeof STATUSES)[number]
 export const PLATFORMS = [
   'LinkedIn', 'Naukri', 'Indeed', 'Wellfound', 'Instahyre', 'Foundit', 'Workday', 'Greenhouse', 'Lever',
-  'Company website', 'Referral', 'Other',
+  'SmartRecruiters', 'Ashby', 'Workable', 'Rippling', 'Keka', 'iCIMS', 'Taleo', 'Company website', 'Referral', 'Other',
 ]
 
 export interface Application {

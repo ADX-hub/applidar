@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { buildInput } from '../supabase/functions/_shared/ai.ts'
 import { SYSTEM_PROMPT, needsHold, parseAiOutput, type Extraction } from '../supabase/functions/_shared/extraction.ts'
-import { htmlToText, toEmail } from '../supabase/functions/_shared/gmail.ts'
+import { buildQuery, htmlToText, toEmail } from '../supabase/functions/_shared/gmail.ts'
 import { findApplication, type AppRow } from '../supabase/functions/_shared/match.ts'
 import { parseWithRules } from '../supabase/functions/_shared/rules.ts'
 import * as f from './fixtures.ts'
@@ -19,8 +19,19 @@ test.each([
   ['workday', f.workday, 'acknowledged', 'cyberdyne', null, 'Workday'],
   ['interview', f.interview, 'interview', 'Wayne Tech', null, 'Greenhouse'],
   ['assessment', f.assessment, 'assessment', 'Wayne Tech', null, 'Greenhouse'],
+  ['smartrecruiters (company in sender name)', f.smartrecruiters, 'acknowledged', 'Vandelay Industries', null, 'SmartRecruiters'],
+  ['rippling (company in sender name)', f.rippling, 'acknowledged', 'Pied Piper Ltd', null, 'Rippling'],
+  ['keka ("Hiring team" removed)', f.keka, 'acknowledged', 'Dunder Paper', null, 'Keka'],
+  ['workable (company in subject, not "Workable")', f.workable, 'acknowledged', 'Gringotts', null, 'Workable'],
 ])('rules: %s', (_n, email, event_type, company, job_title, platform) => {
   expect(parseWithRules(email)).toMatchObject({ kind: 'match', data: { event_type, company, job_title, platform } })
+})
+
+test('gmail query: alert-only senders are excluded', () => {
+  const q = buildQuery(new Date(0))
+  expect(q).toContain('from:smartrecruiters.com')
+  expect(q).toContain('-from:jobalert.indeed.com')
+  expect(q).toContain('-from:jobalerts-noreply@linkedin.com')
 })
 
 test('rules: noise is ignored, offers and injection are never decided by rules', () => {
