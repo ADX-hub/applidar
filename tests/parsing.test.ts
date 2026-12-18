@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest'
 import { buildInput } from '../supabase/functions/_shared/ai.ts'
 import { SYSTEM_PROMPT, needsHold, parseAiOutput, type Extraction } from '../supabase/functions/_shared/extraction.ts'
+import { isIgnoredByUser } from '../supabase/functions/_shared/ignore.ts'
 import { buildQuery, htmlToText, toEmail } from '../supabase/functions/_shared/gmail.ts'
 import { findApplication, type AppRow } from '../supabase/functions/_shared/match.ts'
-import { parseWithRules } from '../supabase/functions/_shared/rules.ts'
+import { findRoles, parseWithRules } from '../supabase/functions/_shared/rules.ts'
 import * as f from './fixtures.ts'
 
 test.each([
@@ -23,8 +24,51 @@ test.each([
   ['rippling (company in sender name)', f.rippling, 'acknowledged', 'Pied Piper Ltd', null, 'Company website', 'Rippling'],
   ['keka ("Hiring team" removed)', f.keka, 'acknowledged', 'Dunder Paper', null, 'Company website', 'Keka'],
   ['workable (company in subject, not "Workable")', f.workable, 'acknowledged', 'Gringotts', null, 'Company website', 'Workable'],
+  // Feedback round 1
+  ['HiRist application confirmation', f.hiristApplied, 'applied', 'Stark Analytics', 'Business Analyst', 'HiRist', null],
+  ['HiRist recruiter removed the job', f.hiristRemoved, 'position_closed', 'Stark Analytics', null, 'HiRist', null],
+  ['position filled (not a rejection)', f.positionFilled, 'position_closed', 'Cyberdyne', null, 'Company website', 'Workday'],
+  ['shortlisted, from the company domain', f.shortlisted, 'shortlisted', 'Vandelay Consulting Services', null, 'Company website', null],
+  ['TavoLingo via Lever: assessment pending', f.tavolingo, 'assessment', 'Tavolingo', 'Image Label Reviewers', 'TavoLingo', 'Lever'],
+  ['"X Hiring team" sender', f.hiringTeam, 'acknowledged', 'Initrode', 'Junior Automation Engineer', 'Company website', 'Keka'],
+  ['company careers-site confirmation', f.careersSite, 'acknowledged', 'Oceanic Air', 'Cabin Systems Analyst', 'Company website', null],
+  ['"confirming receipt, added to pipeline"', f.pipeline, 'acknowledged', 'Massive', 'Business Analyst', 'Company website', null],
+  ['Indeed "you applied"', f.indeedYouApplied, 'applied', 'Initech', 'Experienced IT professionals', 'Indeed', null],
+  ['"complete your interview"', f.completeInterview, 'interview', 'Globex', null, 'Company website', null],
 ])('rules: %s', (_n, email, event_type, company, job_title, platform, ats) => {
   expect(parseWithRules(email)).toMatchObject({ kind: 'match', data: { event_type, company, job_title, platform, ats } })
+})
+
+test.each([
+  ['Naukri multi-job summary', f.naukriSummary],
+  ['Naukri profile views', f.naukriProfileViews],
+  ['Naukri invited to apply', f.naukriInvite],
+  ['HiRist recommendation digest', f.hiristDigest],
+  ['AmbitionBox content', f.ambitionbox],
+  ['Indeed job alert', f.indeedAlert],
+])('noise is ignored silently: %s', (_n, email) => {
+  expect(parseWithRules(email).kind).toBe('ignore')
+})
+
+test('walk-in drives are ignored unless they continue a known application thread', () => {
+  expect(parseWithRules(f.walkIn)).toEqual({ kind: 'ignore', unlessKnownThread: true })
+})
+
+test('one confirmation listing several roles gives one application per role', () => {
+  const r = parseWithRules(f.multiRole)
+  expect(r).toMatchObject({ kind: 'match', data: { company: 'Umbrella', job_title: 'Tax Analyst', requisition_id: null,
+    roles: ['Tax Analyst', 'Audit Associate', 'Risk Consultant'] } })
+  expect(findRoles('Job title: Data Analyst\nLocation: Pune')).toEqual([]) // one role is not a list
+})
+
+test('ignore rules: sender plus optional subject text', () => {
+  const rules = [{ sender: 'naukri.com', subject_contains: 'Jobs for you' }, { sender: 'news@globex.example', subject_contains: null }]
+  expect(isIgnoredByUser({ from: 'Naukri <info@mail.naukri.com>', subject: 'Top jobs for you' }, rules)).toBe(true)
+  expect(isIgnoredByUser({ from: 'Naukri <info@naukri.com>', subject: 'Application submitted' }, rules)).toBe(false)
+  expect(isIgnoredByUser({ from: 'news@globex.example', subject: 'anything' }, rules)).toBe(true)
+  expect(isIgnoredByUser({ from: 'hr@globex.example', subject: 'anything' }, rules)).toBe(false)
+  expect(buildQuery(new Date(0), rules)).toContain('-from:news@globex.example')
+  expect(buildQuery(new Date(0), rules)).not.toContain('-from:naukri.com') // subject rules are checked after fetching
 })
 
 test('gmail query: alert-only senders are excluded', () => {
@@ -119,6 +163,10 @@ test('matching', () => {
   expect(findApplication(apps, [], ext('Acme', null), now).hold).toBe(true) // two candidates
   expect(findApplication(apps, [], ext('Acme', 'Designer'), now)).toEqual({ id: null, hold: false })
   expect(findApplication(apps, [], ext('Hooli', 'Designer'), now)).toEqual({ id: '3', hold: false })
+  // A manual entry "Vardeco" matches mail from "VARDECO Consulting Services"; a mere substring does not.
+  const manual = [app('9', 'Vardeco', null)]
+  expect(findApplication(manual, [], ext('VARDECO Consulting Services', null), now)).toEqual({ id: '9', hold: false })
+  expect(findApplication(manual, [], ext('Vardecom', null), now)).toEqual({ id: null, hold: false })
 })
 
 test('gmail message decoding', () => {
@@ -129,5 +177,8 @@ test('gmail message decoding', () => {
     payload: { mimeType: 'text/html', body: { data }, headers: [{ name: 'Subject', value: 'S' }] },
   })
   expect(e).toMatchObject({ subject: 'S', text: 'Thanks & hi!\nJob', links: ['https://jobs.lever.co/a/b?x=1&y=2'] })
+  const withId = toEmail({ id: '2', threadId: '2', internalDate: '0',
+    payload: { mimeType: 'text/plain', body: { data: '' }, headers: [{ name: 'Message-ID', value: '<abc.123@mail.example>' }] } })
+  expect(withId.messageId).toBe('abc.123@mail.example')
   expect(htmlToText('<script>evil()</script>ok').trim()).toBe('ok')
 })

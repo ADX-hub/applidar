@@ -69,7 +69,7 @@ const REJECT =
   /\bnot (be )?(moving|proceeding|progressing|move|proceed|progress) (forward|ahead|further|with)|with (other|another) (candidate|applicant)s?|decided not to|not been (selected|shortlisted|successful)|(was|were) not (selected|shortlisted|successful)|no longer (under|in|being) consider|regret to inform/i
 // The employer filled or removed the job: not a rejection of the user.
 const CLOSED =
-  /position (has been |was |is )?(already )?(filled|closed)|(job|position|posting|role|opening|requisition|vacancy) (you applied (to|for) )?(is |has been |was )?(now )?(no longer (available|open|active)|closed|cancelled|canceled|withdrawn|removed|put on hold)|(recruiter|employer|company|hiring team) (has )?(removed|closed|withdrawn) (this|the) (job|position|posting|opening)|no longer accepting applications/i
+  /position (has been |was |is )?(already )?(filled|closed)|(job|position|posting|role|opening|requisition|vacancy) (you applied (to|for) )?(is |has been |was )?(now )?(no longer (available|open|active)|filled|closed|cancelled|canceled|withdrawn|removed|put on hold)|(recruiter|employer|company|hiring team) (has )?(removed|closed|withdrawn) (this|the) (job|position|posting|opening)|no longer accepting applications/i
 const INTERVIEW =
   /invit(e|ing|ation)\b[^.\n]{0,40}\binterview\b|schedule (an|your|the) (\w+ ){0,3}interview|interview (has been |is )?(scheduled|confirmed|invitation)|complete (your|the) (\w+ ){0,2}interview/i
 const ASSESS =
@@ -90,7 +90,7 @@ function states(re: RegExp, text: string) {
 const ROLE =
   /\b(engineer|developer|analyst|manager|intern|internship|designer|scientist|consultant|associate|lead|specialist|architect|administrator|executive|trainee|officer|tester|programmer|sde|head|director|representative|raters?|trainers?|transcriptionist|annotator|professionals?)\b/i
 const TEAM_WORDS = '(hiring|recruiting|recruitment|resourcing|talent( acquisition| attraction( and acquisition)?)?|careers?|hr|people|jobs) team'
-const NOT_A_COMPANY = new RegExp(`^(us|you|this|that|a|an|your|we|be|it|any|all|other|another)\\b|^[a-z]{0,4}[-_]?\\d+$|^${TEAM_WORDS}$`, 'i')
+const NOT_A_COMPANY = new RegExp(`^(us|you|this|that|a|an|your|we|be|it|any|all|other|another|has|have|is|was|were|been|will|following)\\b|^the following\\b|^[a-z]{0,4}[-_]?\\d+$|^${TEAM_WORDS}$`, 'i')
 
 function clean(s: string | undefined, max: number) {
   const v = s
@@ -109,9 +109,13 @@ const PAIRS = [
   /application (?:received|submitted|confirmation)\s*[:–-]\s*([^\n]{3,120}?)\s+(?:at|with|[-–|])\s+([^\n]{2,80})/i,
   /interview(?: invitation| scheduled| confirmed)?\s*(?:for|[:–-])\s*(?:the )?([^.!\n]{3,120}?)\s+(?:at|with)\s+([^\n]{2,80})/i,
 ]
+// Always a job title.
+const TITLE_SINGLES = [
+  /^indeed application: ([^\n]{2,120})/i,
+  /^application (?:received|submitted|confirmation)\s*[:–-]\s*([^\n]{2,120})/i,
+]
 // One name, which may turn out to be a title or a company.
 const SINGLES = [
-  /^indeed application: ([^\n]{2,120})/i,
   /application was (?:sent to|viewed by) ([^\n]{2,80})/i,
   /items were sent to ([^\n]{2,80})/i,
   /your update from ([^\n]{2,80})/i,
@@ -129,10 +133,11 @@ function findNames(email: Email) {
       const c = clean(m?.[2], 80)
       if (t && c && !ROLE.test(c) && !NOT_A_COMPANY.test(c)) return { title: t, company: c }
     }
-    for (const [i, re] of SINGLES.entries()) {
+    for (const re of TITLE_SINGLES) title ??= clean(re.exec(source)?.[1], 120)
+    for (const re of SINGLES) {
       const v = clean(re.exec(source)?.[1], 80)
       if (!v || NOT_A_COMPANY.test(v)) continue
-      if (i === 0 || ROLE.test(v)) title ??= v
+      if (ROLE.test(v)) title ??= v
       else return { title, company: v }
     }
   }
@@ -152,7 +157,7 @@ function titleFromBlock(text: string, company: string) {
 export function findRoles(text: string): string[] {
   const roles: string[] = []
   const add = (raw: string) => {
-    const v = clean(raw.replace(/^[\s•*·▪◦-]+|^\d+[.)]\s*/g, ''), 120)
+    const v = clean(raw.replace(/^[\s•*·▪◦-]+|^\d+[.)]\s*/g, '').replace(/\s*\([^)]*\)\s*$/, ''), 120)
     if (v && ROLE.test(v) && !roles.some((r) => r.toLowerCase() === v.toLowerCase())) roles.push(v)
   }
   for (const m of text.matchAll(/^\s*(?:job title|position(?: title)?|role|requisition title|job)\s*[:–-]\s*(.{3,120})$/gim)) add(m[1])
@@ -192,7 +197,7 @@ function domainLabel(domain: string) {
 /** A company emailing from its own domain: the sender name if it says something, else the domain. */
 function companyFromSiteSender(from: string) {
   const { name, domain } = parseSender(from)
-  const fromName = clean(name.replace(new RegExp(`\\b${TEAM_WORDS}\\b|\\b(talent acquisition|talent attraction( and acquisition)?|recruiting|recruitment|careers?|no-?reply)\\b`, 'gi'), ' ').replace(/\s+/g, ' ').trim(), 80)
+  const fromName = clean(name.replace(new RegExp(`\\b${TEAM_WORDS}\\b|\\b(talent acquisition|talent attraction( and acquisition)?|recruiting|recruitment|careers?|interviews?|no-?reply)\\b`, 'gi'), ' ').replace(/\s+/g, ' ').trim(), 80)
   if (fromName && !USELESS_NAME.test(fromName) && !/@/.test(fromName)) return fromName
   const label = domainLabel(domain)
   return label.length >= 2 ? titleCase(label) : null
