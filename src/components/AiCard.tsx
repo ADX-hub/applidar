@@ -51,7 +51,7 @@ export default function AiCard({ ai, busy, act, reload }: { ai: Integrations['ai
   return (
     <Card title="AI (optional)">
       <div className="space-y-4 text-sm">
-        <p className="text-muted">Used only for emails the built-in rules can't read. Without AI, those go to "Needs review".</p>
+        <p className="text-muted">Reads job emails the built-in rules can't. Without AI, those go to "Needs review" and everything else works the same.</p>
         {ai ? (
           <div className="flex flex-wrap items-center gap-3">
             <span>{PROVIDER_INFO[ai.provider].label} · {ai.model} · key ending in {ai.last4}</span>

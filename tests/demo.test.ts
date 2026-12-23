@@ -31,6 +31,18 @@ describe('demo client', () => {
     expect((again as App[]).some((r) => r.company === 'changed')).toBe(false)
   })
 
+  it('suggested changes: accept applies, reject does not', async () => {
+    const db = createDemoClient()
+    const open = async () => (await db.from('ai_suggestions').select('*').eq('status', 'open')).data as Record<string, string>[]
+    const [a, b] = await open()
+    await db.rpc('resolve_suggestions', { p_ids: [a.id], p_accept: true })
+    await db.rpc('resolve_suggestions', { p_ids: [b.id], p_accept: false })
+    const app = (await db.from('applications').select('*').eq('id', a.application_id).single()).data as Record<string, string>
+    expect(app[a.field]).toBe(a.suggested_value)
+    expect(app[b.field]).not.toBe(b.suggested_value)
+    expect(await open()).toHaveLength(1)
+  })
+
   it('refuses Gmail actions with a readable error', async () => {
     const { error } = await createDemoClient().functions.invoke('google-oauth', { body: { action: 'start' } })
     const body = await (error as unknown as { context: Response }).context.json()

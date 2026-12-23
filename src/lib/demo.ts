@@ -99,7 +99,15 @@ function seed() {
       { gmail_message_id: 'demo-msg-2', gmail_thread_id: null, sender_domain: 'mail.example.org', company_guess: null, received_at: ago(3), result: 'needs_review', rfc822_message_id: null },
     ] as Row[],
     ignore_rules: [] as Row[],
-    profiles: [{ user_id: 'demo-user', initial_sync_days: 90, auto_merge: true, no_response_days: 30 }] as Row[],
+    ai_suggestions: ([
+      ['Orchid Health', 'job_title', 'Full Stack Developer', 'Full Stack Developer (React)', 'AI (gpt-oss-120b), 92% sure: "Full Stack Developer (React) role"'],
+      ['Orchid Health', 'status', 'applied', 'shortlisted', 'AI (gpt-oss-120b), 84% sure: "a short screening call"'],
+      ['Saffron Foods', 'work_mode', null, 'hybrid', 'AI (gpt-oss-120b), 88% sure: "three days a week in office"'],
+    ] as const).map(([company, field, current_value, suggested_value, reason], i): Row => ({
+      id: id(), application_id: byCompany(company)[0], field, current_value, suggested_value, reason, status: 'open',
+      gmail_message_id: `demo-gm-s${i}`, rfc822_message_id: `demo-s${i}@mail.example`, email_at: ago(4),
+    })),
+    profiles: [{ user_id: 'demo-user', initial_sync_days: 90, auto_merge: true, no_response_days: 30, ai_mode: 'check', ai_check_total: null }] as Row[],
   }
 }
 
@@ -196,6 +204,22 @@ export function createDemoClient(onSignOut: () => void = () => {}) {
   const rpcs: Record<string, (args: Record<string, unknown>) => Result> = {
     my_integrations: () => ok(structuredClone(integrations)),
     check_duplicates: () => ok(0),
+    ai_check_size: () => ok(db.application_events.filter((e) => e.gmail_message_id).length),
+    resolve_suggestions: ({ p_ids, p_accept }) => {
+      const chosen = db.ai_suggestions.filter((s) => s.status === 'open' && (p_ids as string[]).includes(s.id as string))
+      for (const s of chosen) {
+        s.status = p_accept ? 'accepted' : 'rejected'
+        const app = db.applications.find((a) => a.id === s.application_id)
+        if (!p_accept || !app) continue
+        app[s.field as string] = s.suggested_value
+        const status = s.field === 'status'
+        if (status) app.status_at = s.email_at
+        db.application_events.push({ id: id(), application_id: app.id, event_type: status ? s.suggested_value : 'note',
+          event_at: status ? s.email_at : new Date().toISOString(), source: 'ai', reason: s.reason, gmail_message_id: null, rfc822_message_id: null,
+          details: `AI suggestion you accepted: ${String(s.field).replace('_', ' ')} changed from ${s.current_value ?? 'empty'} to ${s.suggested_value}` })
+      }
+      return ok(chosen.length)
+    },
     keep_both: ({ p_app, p_others }) => {
       for (const other of p_others as string[]) {
         const [app_a, app_b] = [p_app as string, other].sort()
@@ -239,7 +263,7 @@ export function createDemoClient(onSignOut: () => void = () => {}) {
       async invoke(name: string, { body }: { body: { action?: string; provider?: string } }) {
         if (name === 'sync') {
           integrations.google.last_synced_at = new Date().toISOString()
-          return { data: { processed: 0, matched: 0, remaining: 0, needsReconnect: false, warning: null }, error: null }
+          return { data: { processed: 0, matched: 0, remaining: 0, filled: 0, suggested: 0, needsReconnect: false, warning: null }, error: null }
         }
         if (name === 'ai-key' && body.action === 'models') return { data: { models: ['demo-model', 'demo-model-large'], suggested: 'demo-model' }, error: null }
         if (name === 'ai-key' && body.action === 'save') {

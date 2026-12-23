@@ -105,3 +105,15 @@ export const suggestModel = (provider: ProviderName, models: string[]) =>
 /** With OpenRouter only free models are offered and accepted, so JobTrail can never spend credits there. */
 export const isAllowedModel = (provider: ProviderName, model: string) =>
   provider !== 'openrouter' || model === 'openrouter/free' || model.endsWith(':free')
+
+export const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
+
+/** Shown before "check everything" starts. One email is one request. */
+export function estimate(emails: number, provider: ProviderName) {
+  const p = PROVIDER_INFO[provider]
+  const base = `This will send about ${plural(emails, 'email')} to ${p.label}.`
+  if (p.group === 'Paid') return `${base} It uses your paid credits there.`
+  if (!p.emailsPerDay) return `${base} The free tier has a daily limit that depends on your account. If it is reached, the check continues on the next sync.`
+  const days = Math.max(1, Math.ceil(emails / p.emailsPerDay))
+  return `${base} On the free tier that may take ${plural(days, 'day')} at the daily limit (about ${p.emailsPerDay} emails a day).`
+}

@@ -5,7 +5,7 @@ import { A, B, as, createDb } from './db.ts'
 let db: PGlite
 let appB: string
 const TABLES = ['profiles', 'google_connections', 'oauth_states', 'ai_credentials', 'applications',
-  'application_events', 'processed_messages', 'sync_runs', 'ignore_rules', 'platforms', 'duplicate_pairs']
+  'application_events', 'processed_messages', 'sync_runs', 'ignore_rules', 'platforms', 'duplicate_pairs', 'ai_suggestions']
 const SECRET = ['google_connections', 'oauth_states', 'ai_credentials']
 
 beforeAll(async () => {
@@ -21,6 +21,8 @@ beforeAll(async () => {
     await as(db, 'authenticated', u, `insert into applications (company, platform) values ('Co', 'Naukri')`)
     await db.query(`insert into duplicate_pairs (user_id, app_a, app_b)
       select $1::uuid, min(id::text)::uuid, max(id::text)::uuid from applications where user_id = $1`, [u])
+    await db.query(`insert into ai_suggestions (user_id, application_id, field, current_value, suggested_value, confidence, gmail_message_id, email_at)
+      select user_id, id, 'job_title', null, 'Analyst', 0.9, 'm1', now() from applications where user_id = $1 limit 1`, [u])
   }
   appB = (await db.query<{ id: string }>('select id from applications where user_id = $1 limit 1', [B])).rows[0].id
 })
@@ -87,6 +89,22 @@ test('round 2: platforms and duplicate pairs are guarded', async () => {
   await as(db, 'authenticated', A, 'select keep_both($1, $2)', [aApp.id, [bApps[0].id]]) // B's application is ignored
   expect((await db.query(`select 1 from duplicate_pairs where status = 'kept_both'`)).rows).toEqual([])
   for (const fn of ['detect_duplicates($1)', 'mark_no_response($1)', 'maintain_applications($1)', 'merge_core($1, $1, $1, \'{}\', null)']) {
+    await expect(as(db, 'authenticated', A, `select ${fn}`, [B])).rejects.toThrow(/permission denied/)
+  }
+})
+
+test('round 3: suggestions can only be resolved by their owner, and clients cannot write them', async () => {
+  for (const sql of [`update ai_suggestions set suggested_value = 'x'`, 'delete from ai_suggestions', 'insert into ai_suggestions (user_id) values (auth.uid())']) {
+    await expect(as(db, 'authenticated', A, sql)).rejects.toThrow(/permission denied/)
+  }
+  const [sB] = (await db.query<{ id: string }>('select id from ai_suggestions where user_id = $1', [B])).rows
+  for (const accept of [true, false]) {
+    expect(await as(db, 'authenticated', A, 'select resolve_suggestions($1, $2) n', [[sB.id], accept])).toEqual([{ n: 0 }])
+  }
+  expect((await db.query('select status from ai_suggestions where user_id = $1', [B])).rows).toEqual([{ status: 'open' }])
+  await expect(as(db, 'anon', null, 'select resolve_suggestions($1, true)', [[sB.id]])).rejects.toThrow(/permission denied/)
+  await expect(as(db, 'authenticated', A, 'update profiles set ai_check_total = 1')).rejects.toThrow(/permission denied/)
+  for (const fn of ['queue_ai_tasks($1)', `ai_fill($1, 'm1', '{}')`, `ai_suggest($1, 'm1', '{}', '')`, 'ai_check_messages($1)', `known_platform($1, 'x')`]) {
     await expect(as(db, 'authenticated', A, `select ${fn}`, [B])).rejects.toThrow(/permission denied/)
   }
 })

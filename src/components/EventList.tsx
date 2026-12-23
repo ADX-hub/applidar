@@ -11,7 +11,7 @@ export default function EventList({ events, email, compact = false }: { events: 
         <li key={ev.id}>
           <p>
             <span className="font-medium">{statusLabel(ev.event_type)}</span>{' '}
-            <span className="text-muted">· {formatDate(ev.event_at)} · {ev.event_type === 'no_response' || (ev.source === 'rules' && !ev.gmail_message_id) ? 'automatic' : SOURCE[ev.source]}</span>
+            <span className="text-muted">· {formatDate(ev.event_at)} · {ev.event_type === 'no_response' || (ev.source === 'rules' && !ev.gmail_message_id) ? 'automatic' : ev.source === 'ai' && !ev.gmail_message_id ? 'AI' : SOURCE[ev.source]}</span>
           </p>
           {ev.details && <p className="whitespace-pre-wrap">{ev.details}</p>}
           {ev.reason && (

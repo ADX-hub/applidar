@@ -52,6 +52,7 @@ const AiOutput = z.strictObject({
   requisition_id: text(100),
   recruiter_name: text(200),
   recruiter_email: text(320),
+  platform: text(50).optional(),
   evidence: text(120),
   confidence: z.number().min(0).max(1),
 })
@@ -72,12 +73,13 @@ export const AI_JSON_SCHEMA = {
     requisition_id: str,
     recruiter_name: str,
     recruiter_email: str,
+    platform: str,
     evidence: str,
     confidence: { type: 'number' },
   },
   required: [
     'is_job_related', 'event_type', 'company', 'job_title', 'location', 'work_mode',
-    'requisition_id', 'recruiter_name', 'recruiter_email', 'evidence', 'confidence',
+    'requisition_id', 'recruiter_name', 'recruiter_email', 'platform', 'evidence', 'confidence',
   ],
   additionalProperties: false,
 }
@@ -88,6 +90,7 @@ Return only the JSON object described by the schema.
 - is_job_related: true only if the email concerns a specific application the recipient made. Job alerts, recommendations, newsletters, recruiter cold outreach and marketing are false.
 - event_type: what this email itself clearly says happened. "acknowledged" means application received or under review. "shortlisted" means moved to the next round, including an invitation to screening or a screening call, before an interview is set. "assessment" only when the email gives an actual test, assignment or assessment link. "position_closed" means the employer filled or removed the job (not a rejection of the recipient). Use "offer" only for an explicit employment offer, "interview" only for an actual invitation or scheduled interview, not a conditional mention. Use null if unclear.
 - company: the employer, not the job board or the email software.
+- platform: the job board or site the application was made through (for example LinkedIn), only if the email says so. A link or an advert for another site doesn't count.
 - Copy values exactly as written in the email. Use null for anything not stated. Never guess.
 - evidence: at most 8 words copied exactly from the email that show the event_type, or null.
 - confidence: 0 to 1, how sure you are about event_type and company.`
@@ -95,7 +98,7 @@ Return only the JSON object described by the schema.
 const squash = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
 export type AiResult =
-  | { kind: 'match'; data: Omit<Extraction, 'platform' | 'ats' | 'job_url'>; evidence: string | null }
+  | { kind: 'match'; data: Omit<Extraction, 'platform' | 'ats' | 'job_url'>; evidence: string | null; platform: string | null }
   | { kind: 'ignore' }
   | { kind: 'invalid' }
 
@@ -109,7 +112,7 @@ export function parseAiOutput(raw: string, email: Email): AiResult {
   }
   const parsed = AiOutput.safeParse(json)
   if (!parsed.success) return { kind: 'invalid' }
-  const { is_job_related, event_type, company, evidence, ...rest } = parsed.data
+  const { is_job_related, event_type, company, evidence, platform, ...rest } = parsed.data
   if (!is_job_related) return { kind: 'ignore' }
 
   const haystack = squash(`${email.from} ${email.subject} ${email.text}`)
@@ -129,5 +132,6 @@ export function parseAiOutput(raw: string, email: Email): AiResult {
       recruiter_email: grounded(rest.recruiter_email),
     },
     evidence: grounded(evidence)?.split(/\s+/).slice(0, 8).join(' ') ?? null,
+    platform: grounded(platform ?? null),
   }
 }

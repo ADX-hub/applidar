@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import AiCard, { type Note } from '../components/AiCard'
+import AiModeCard from '../components/AiModeCard'
 import { PlatformsCard, RecentlyDeletedCard, TrackingCard } from '../components/SettingsSections'
 import { Alert, Button, Card, Field, Select } from '../components/ui'
+import { confirmCheck, runCheck, type AiMode, type SyncResult } from '../lib/ai'
 import { check, loadIntegrations, message, type Integrations } from '../lib/data'
 import { connectGmail } from '../lib/google'
 import { callFunction, supabase } from '../lib/supabase'
@@ -9,13 +11,17 @@ import { callFunction, supabase } from '../lib/supabase'
 export default function Settings() {
   const [data, setData] = useState<Integrations | null>(null)
   const [days, setDays] = useState(90)
+  const [mode, setMode] = useState<AiMode>('unclear')
+  const [thenCheck, setThenCheck] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<Note | null>(null)
 
   const load = useCallback(async () => {
-    const [i, p] = await Promise.all([loadIntegrations(), supabase.from('profiles').select('initial_sync_days').single()])
+    const [i, p] = await Promise.all([loadIntegrations(), supabase.from('profiles').select('initial_sync_days, ai_mode').single()])
     setData(i)
-    setDays((check(p) as { initial_sync_days: number }).initial_sync_days)
+    const profile = check(p) as { initial_sync_days: number; ai_mode: AiMode }
+    setDays(profile.initial_sync_days)
+    setMode(profile.ai_mode)
   }, [])
   const act = useCallback(async (fn: () => Promise<Note | void>) => {
     setBusy(true)
@@ -25,17 +31,24 @@ export default function Settings() {
   }, [])
   useEffect(() => { void act(load) }, [act, load])
 
+  const canCheck = mode === 'check' && !!data?.ai
   const rescan = () => act(async () => {
+    const withCheck = canCheck && thenCheck
+    if (withCheck && !(await confirmCheck(data!.ai!))) return
     let processed = 0
     let matched = 0
     for (let first = true; ; first = false) {
-      const r = await callFunction<{ processed: number; matched: number; remaining: number; warning: string | null; needsReconnect: boolean }>(
-        'sync', { mode: 'rescan', start: first })
+      const r = await callFunction<SyncResult>('sync', { mode: 'rescan', start: first })
       processed += r.processed
       matched += r.matched
       const summary = `Re-scan: ${processed} emails read again, ${matched} applications updated.`
       if (r.needsReconnect || r.warning) return { tone: 'warn', text: `${summary} ${r.warning ?? ''}` }
       if (r.remaining === 0 || r.processed === 0) {
+        if (withCheck) {
+          setNote({ tone: 'ok', text: `${summary} Now checking with AI…` })
+          const checked = await runCheck(true, async () => {})
+          return { ...checked, text: `${summary} ${checked.text}` }
+        }
         return { tone: 'ok', text: `${summary} Anything that no longer looks like an application is marked "Needs review"; nothing was deleted.` }
       }
       setNote({ tone: 'ok', text: `${summary} ${r.remaining} to go…` })
@@ -71,6 +84,12 @@ export default function Settings() {
                 Read the emails already imported again with the latest rules (and AI, if set up). Only fields you haven't
                 edited are corrected. Nothing is duplicated or deleted, and emails you've deleted in Gmail are skipped.
               </p>
+              {canCheck && (
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={thenCheck} disabled={busy} onChange={(e) => setThenCheck(e.target.checked)} />
+                  Then check everything with AI (suggestions only)
+                </label>
+              )}
               <Button variant="outline" disabled={busy} onClick={rescan}>{busy ? 'Please wait…' : 'Re-scan with latest rules'}</Button>
             </div>
           )}
@@ -92,6 +111,7 @@ export default function Settings() {
       </Card>
 
       <AiCard ai={data.ai} busy={busy} act={act} reload={load} />
+      <AiModeCard ai={data.ai} mode={mode} setMode={setMode} busy={busy} act={act} />
 
       <TrackingCard />
       <PlatformsCard />

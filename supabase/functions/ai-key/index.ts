@@ -56,5 +56,7 @@ serveUser(async ({ admin, userId, body }) => {
   // Emails the rules couldn't read get another chance with AI on the next sync.
   must(await admin.from('processed_messages').update({ result: 'pending', attempts: 0 })
     .eq('user_id', userId).eq('result', 'needs_review'))
+  // "Also fill gaps": a new model may find what the last one didn't.
+  must(await admin.from('processed_messages').update({ ai_read: false }).eq('user_id', userId).eq('ai_read', true))
   return { ok: true }
 })

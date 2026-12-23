@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import type { SyncResult } from '../lib/ai'
 import { message, type Integrations } from '../lib/data'
 import { connectGmail } from '../lib/google'
 import { callFunction } from '../lib/supabase'
 import { Alert, Button } from './ui'
-
-interface SyncResult { processed: number; matched: number; remaining: number; needsReconnect: boolean; warning: string | null }
 
 export default function SyncBar({ integrations, onSynced }: { integrations: Integrations; onSynced: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
@@ -17,13 +16,17 @@ export default function SyncBar({ integrations, onSynced }: { integrations: Inte
     setNote(null)
     let processed = 0
     let matched = 0
+    let filled = 0
+    let suggested = 0
     try {
       for (;;) {
         const r = await callFunction<SyncResult>('sync', {})
         processed += r.processed
         matched += r.matched
+        filled += r.filled
+        suggested += r.suggested
         await onSynced()
-        const summary = `${processed} emails checked, ${matched} job updates saved.`
+        const summary = `${processed} emails checked, ${matched} job updates saved.${filled ? ` AI filled gaps in ${filled}.` : ''}${suggested ? ` ${suggested} suggested changes.` : ''}`
         if (r.needsReconnect) break // the banner below takes over
         // Stop on problems, and if a round makes no progress.
         if (r.remaining === 0 || r.processed === 0) {
@@ -31,7 +34,7 @@ export default function SyncBar({ integrations, onSynced }: { integrations: Inte
             : { tone: 'ok', text: processed ? summary : r.remaining ? `${r.remaining} emails could not be read yet. Try again later.` : 'Already up to date.' })
           break
         }
-        setNote({ tone: 'ok', text: `${summary} ${r.remaining} to go…` })
+        setNote({ tone: 'ok', text: `${summary} ${r.remaining} to go… You can leave this page; the next sync continues.` })
       }
     } catch (e) {
       setNote({ tone: 'error', text: message(e) })

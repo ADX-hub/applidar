@@ -6,17 +6,18 @@ import DuplicatesList from '../components/DuplicatesList'
 import PlatformChart from '../components/PlatformChart'
 import { AttachDialog, IgnoreDialog } from '../components/ReviewDialogs'
 import ReviewList from '../components/ReviewList'
+import SuggestionsList from '../components/SuggestionsList'
 import SyncBar from '../components/SyncBar'
 import { Alert, Card } from '../components/ui'
 import { useCounts, withCount } from '../lib/counts'
 import {
-  check, loadApplications, loadDuplicates, loadIntegrations, loadLatestEmails, loadPlatforms, loadReview, message,
+  check, loadApplications, loadDuplicates, loadIntegrations, loadLatestEmails, loadPlatforms, loadReview, loadSuggestions, message,
   setMessageResult, STATUSES, statusLabel, type Application, type DuplicatePair, type Integrations, type LatestEmail,
-  type Platform, type ReviewMessage,
+  type Platform, type ReviewMessage, type Suggestion,
 } from '../lib/data'
 import { supabase } from '../lib/supabase'
 
-export type Tab = 'applications' | 'review' | 'duplicates'
+export type Tab = 'applications' | 'review' | 'duplicates' | 'suggestions'
 
 export default function Dashboard({ tab }: { tab: Tab }) {
   const { refresh } = useCounts()
@@ -24,6 +25,7 @@ export default function Dashboard({ tab }: { tab: Tab }) {
   const [latest, setLatest] = useState<Map<string, LatestEmail>>(new Map())
   const [review, setReview] = useState<ReviewMessage[]>([])
   const [pairs, setPairs] = useState<DuplicatePair[]>([])
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [platforms, setPlatforms] = useState<Platform[]>([])
   const [integrations, setIntegrations] = useState<Integrations>({ google: null, ai: null })
   const [error, setError] = useState('')
@@ -33,8 +35,8 @@ export default function Dashboard({ tab }: { tab: Tab }) {
 
   const load = useCallback(async () => {
     try {
-      const [a, r, i, l, d, p] = await Promise.all([
-        loadApplications(), loadReview(), loadIntegrations(), loadLatestEmails(), loadDuplicates(), loadPlatforms(),
+      const [a, r, i, l, d, p, s] = await Promise.all([
+        loadApplications(), loadReview(), loadIntegrations(), loadLatestEmails(), loadDuplicates(), loadPlatforms(), loadSuggestions(),
       ])
       setApps(a)
       setReview(r)
@@ -42,6 +44,7 @@ export default function Dashboard({ tab }: { tab: Tab }) {
       setLatest(l)
       setPairs(d)
       setPlatforms(p)
+      setSuggestions(s)
       setError('')
       await refresh()
     } catch (e) {
@@ -95,7 +98,7 @@ export default function Dashboard({ tab }: { tab: Tab }) {
         ))}
       </dl>
 
-      <div role="tablist" className="flex gap-1 border-b border-line">
+      <div role="tablist" className="flex flex-wrap gap-1 border-b border-line">
         <Link role="tab" aria-selected={tab === 'applications'} to="/" className={tabClass(tab === 'applications')}>
           {withCount('Applications', apps.length)}
         </Link>
@@ -104,6 +107,9 @@ export default function Dashboard({ tab }: { tab: Tab }) {
         </Link>
         <Link role="tab" aria-selected={tab === 'duplicates'} to="/duplicates" className={tabClass(tab === 'duplicates')}>
           {withCount('Possible duplicates', pairs.length)}
+        </Link>
+        <Link role="tab" aria-selected={tab === 'suggestions'} to="/suggestions" className={tabClass(tab === 'suggestions')}>
+          {withCount('Suggested changes', suggestions.length)}
         </Link>
       </div>
 
@@ -116,6 +122,9 @@ export default function Dashboard({ tab }: { tab: Tab }) {
       )}
       {tab === 'duplicates' && (
         <Card><DuplicatesList pairs={pairs} apps={apps} platforms={platforms} act={act} reload={load} /></Card>
+      )}
+      {tab === 'suggestions' && (
+        <Card><SuggestionsList suggestions={suggestions} apps={apps} gmailEmail={gmailEmail} act={act} /></Card>
       )}
       {tab === 'applications' && (
         <>

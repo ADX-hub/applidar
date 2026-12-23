@@ -30,6 +30,7 @@ class Query implements PromiseLike<Out> {
   delete() { this.op = 'delete'; return this }
   upsert(v: object, o: { onConflict: string }) { this.insert(v); this.conflict = ` on conflict (${o.onConflict}) do nothing`; return this }
   eq(c: string, v: unknown) { this.where.push(`${c} = ${this.p(v)}`); return this }
+  gt(c: string, v: unknown) { this.where.push(`${c} > ${this.p(v)}`); return this }
   is(c: string, _v: null) { this.where.push(`${c} is null`); return this }
   not(c: string, _op: 'is', _v: null) { this.where.push(`${c} is not null`); return this }
   in(c: string, v: unknown[]) { this.where.push(`${c} in (${v.map((x) => this.p(x)).join(', ') || 'null'})`); return this }

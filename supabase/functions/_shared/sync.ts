@@ -1,6 +1,6 @@
 import { AiError, buildInput, getAdapter } from './ai.ts'
 import { decrypt } from './crypto.ts'
-import { needsHold, parseAiOutput, type Email, type Extraction } from './extraction.ts'
+import { needsHold, parseAiOutput, type AiResult, type Email, type Extraction } from './extraction.ts'
 import { buildQuery, gmailGet, ReconnectNeeded, toEmail, type GmailMessage } from './gmail.ts'
 import { googleToken } from './google_auth.ts'
 import { env, HttpError, must, type Admin } from './http.ts'
@@ -22,6 +22,9 @@ export interface SyncResult {
   processed: number
   matched: number
   remaining: number
+  /** Applications the AI completed, and changes it suggested, in this run. */
+  filled: number
+  suggested: number
   needsReconnect: boolean
   warning: string | null
 }
@@ -42,6 +45,7 @@ interface Ctx {
   rules: IgnoreRule[]
   result: SyncResult
 }
+type AiMatch = Extract<AiResult, { kind: 'match' }>
 interface Row { gmail_message_id: string; attempts: number; result: string }
 
 /** Adds every matching message id to the ledger as 'pending'. Ids already there are left alone. */
@@ -153,6 +157,48 @@ async function flagStale(ctx: Ctx, messageId: string, onlyIfSource?: 'rules') {
   }
 }
 
+const aiReason = (ai: Ai, out: AiMatch) =>
+  `${ai.label}, ${Math.round(out.data.confidence * 100)}% sure${out.evidence ? `: "${out.evidence}"` : ''}`.slice(0, 200)
+
+/**
+ * The two optional AI modes: reads queued emails of existing applications again. The database functions decide what
+ * may happen with an answer: ai_fill only fills gaps, ai_suggest only writes suggestions. An answer that says the
+ * email is no application, or that fails validation, does nothing. The queue is stored, so any later sync continues it.
+ */
+async function runAiTasks(ctx: Ctx, deadline: number) {
+  const { admin, userId } = ctx
+  let after = ''
+  while (ctx.ai && !ctx.stop && Date.now() < deadline) {
+    const row = must(await admin.from('processed_messages').select('gmail_message_id, attempts, ai_task').eq('user_id', userId)
+      .eq('result', 'job_related').not('ai_task', 'is', null).gt('gmail_message_id', after)
+      .order('gmail_message_id').limit(1).maybeSingle()) as { gmail_message_id: string; attempts: number; ai_task: 'fill' | 'check' } | null
+    if (!row) return
+    const id = after = row.gmail_message_id
+    const settle = async (patch: Record<string, unknown>) => {
+      must(await admin.from('processed_messages').update(patch).eq('user_id', userId).eq('gmail_message_id', id))
+    }
+    try {
+      const msg = await gmailGet<GmailMessage>(ctx.token, `/messages/${id}?format=full&fields=id,threadId,internalDate,payload`)
+      if (msg) { // null: deleted from Gmail, nothing to read
+        const email = toEmail(msg)
+        const out = parseAiOutput(await askAi(ctx, buildInput(email, new Date(Number(msg.internalDate)))), email)
+        if (out.kind === 'match') {
+          const source = sourceOf(email)
+          const platform = source.board ? source.platform : out.platform ?? (source.ats ? source.platform : null)
+          const args = { p_user: userId, p_message_id: id, p_data: { ...out.data, platform } }
+          if (row.ai_task === 'fill') ctx.result.filled += must(await admin.rpc('ai_fill', args)) as number
+          else ctx.result.suggested += must(await admin.rpc('ai_suggest', { ...args, p_reason: aiReason(ctx.ai, out) })) as number
+        }
+      }
+      await settle({ ai_task: null, attempts: 0, ...(row.ai_task === 'fill' && { ai_read: true }) })
+      ctx.result.processed++
+    } catch (e) {
+      if (e instanceof AiError) pauseAi(ctx, e) // stays queued
+      else await settle(row.attempts + 1 >= MAX_ATTEMPTS ? { ai_task: null, attempts: 0 } : { attempts: row.attempts + 1 })
+    }
+  }
+}
+
 async function processOne(ctx: Ctx, row: Row) {
   const { admin, userId } = ctx
   const id = row.gmail_message_id
@@ -191,7 +237,7 @@ async function processOne(ctx: Ctx, row: Row) {
     }
     const saved = async (data: Extraction, source: 'rules' | 'ai') => {
       await saveEvent(ctx, msg, email, data, source)
-      await settle(rfc822)
+      await settle(source === 'ai' ? { ...rfc822, ai_read: true } : rfc822)
       ctx.result.matched++
     }
 
@@ -209,9 +255,7 @@ async function processOne(ctx: Ctx, row: Row) {
     else {
       const out = parseAiOutput(await askAi(ctx, buildInput(email, new Date(Number(msg.internalDate)))), email)
       if (out.kind === 'match') {
-        const sure = `${Math.round(out.data.confidence * 100)}% sure`
-        const reason = `${ctx.ai.label}, ${sure}${out.evidence ? `: "${out.evidence}"` : ''}`.slice(0, 200)
-        await saved({ ...out.data, ...sourceOf(email), job_url: null, reason }, 'ai')
+        await saved({ ...out.data, ...sourceOf(email), job_url: null, reason: aiReason(ctx.ai, out) }, 'ai')
       }
       else if (out.kind === 'ignore') await noise()
       else await unclear(rules.company)
@@ -235,23 +279,31 @@ async function processOne(ctx: Ctx, row: Row) {
  * Runs one sync (or one slice of a re-scan) for one user until done or the deadline is near.
  * Safe to call again to continue. A re-scan reads the emails already processed again with the current
  * rules: it updates only fields the user did not type, never duplicates and never deletes.
+ * `check` with `start` queues the emails of all applications for the AI, which only makes suggestions.
  */
 export async function syncUser(
   admin: Admin, userId: string, trigger: 'manual' | 'scheduled', deadline: number,
-  opts: { rescan?: boolean; start?: boolean } = {},
+  opts: { rescan?: boolean; check?: boolean; start?: boolean } = {},
 ): Promise<SyncResult> {
   const conn = must(await admin.from('google_connections').select('refresh_token_enc, status, last_listed_at').eq('user_id', userId).maybeSingle())
   if (!conn) throw new HttpError(409, 'Connect Gmail first.')
   if (conn.status !== 'active') throw new HttpError(409, 'Reconnect Gmail to continue syncing.')
+  if (opts.check && opts.start) {
+    const mode = must(await admin.from('profiles').select('ai_mode').eq('user_id', userId).maybeSingle())
+    const key = must(await admin.from('ai_credentials').select('provider').eq('user_id', userId).maybeSingle())
+    if (!key) throw new HttpError(409, 'Add an AI key first.')
+    if (mode?.ai_mode !== 'check') throw new HttpError(409, 'Choose "Check everything" first.')
+  }
   if (!must(await admin.rpc('acquire_sync_lock', { p_user: userId, p_seconds: LOCK_SECONDS }))) {
     throw new HttpError(409, 'A sync is already running. Please wait a moment.')
   }
 
   const startedAt = Date.now()
   const rescan = opts.rescan === true
-  const result: SyncResult = { processed: 0, matched: 0, remaining: 0, needsReconnect: false, warning: null }
+  const result: SyncResult = { processed: 0, matched: 0, remaining: 0, filled: 0, suggested: 0, needsReconnect: false, warning: null }
   let runId: string | null = null
   let failed = false
+  let aiWorks = false
 
   const queue = () => {
     const q = admin.from('processed_messages').select('gmail_message_id', { count: 'exact', head: true }).eq('user_id', userId)
@@ -300,6 +352,11 @@ export async function syncUser(
         await processOne(ctx, row)
       }
     }
+    if (!rescan) {
+      must(await admin.rpc('queue_ai_tasks', { p_user: userId, p_check: !!(opts.check && opts.start) }))
+      await runAiTasks(ctx, deadline)
+    }
+    aiWorks = ctx.ai !== null
     // Merge exact duplicates, list possible ones, and mark applications without a reply.
     must(await admin.rpc('maintain_applications', { p_user: userId }))
   } catch (e) {
@@ -314,6 +371,10 @@ export async function syncUser(
     }
   } finally {
     result.remaining = (await queue()).count ?? 0
+    if (!rescan && aiWorks) { // otherwise they wait for a later sync
+      result.remaining += (await admin.from('processed_messages').select('gmail_message_id', { count: 'exact', head: true })
+        .eq('user_id', userId).eq('result', 'job_related').not('ai_task', 'is', null)).count ?? 0
+    }
     if (runId) {
       await admin.from('sync_runs').update({
         status: failed ? 'error' : result.remaining || result.warning ? 'partial' : 'success',

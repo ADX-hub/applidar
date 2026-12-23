@@ -49,6 +49,17 @@ export interface AppEvent {
 export const EVENT_COLUMNS = 'id, application_id, event_type, event_at, details, source, gmail_message_id, rfc822_message_id, reason'
 export interface Platform { id: string; name: string; hidden: boolean; is_new: boolean }
 export interface DuplicatePair { app_a: string; app_b: string; status: 'open' | 'kept_both'; reason: string | null; created_at: string }
+export interface Suggestion {
+  id: string
+  application_id: string
+  field: string
+  current_value: string | null
+  suggested_value: string
+  reason: string | null
+  gmail_message_id: string
+  rfc822_message_id: string | null
+  email_at: string
+}
 export interface ReviewMessage {
   gmail_message_id: string
   gmail_thread_id: string | null
@@ -121,6 +132,11 @@ export async function addPlatform(name: string) {
 export const loadDuplicates = async () =>
   check(await supabase.from('duplicate_pairs').select('app_a, app_b, status, reason, created_at')
     .eq('status', 'open').order('created_at')) as DuplicatePair[]
+
+export const loadSuggestions = async () =>
+  check(await supabase.from('ai_suggestions')
+    .select('id, application_id, field, current_value, suggested_value, reason, gmail_message_id, rfc822_message_id, email_at')
+    .eq('status', 'open').order('email_at', { ascending: false }).order('id')) as Suggestion[]
 
 export async function loadEvents(appIds: string[]) {
   const all: (AppEvent & { application_id: string })[] = []
