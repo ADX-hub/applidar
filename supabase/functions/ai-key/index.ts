@@ -1,13 +1,14 @@
 import { z } from 'zod'
-import { AiError, buildInput, getAdapter, PROVIDERS } from '../_shared/ai.ts'
+import { AiError, buildInput, getAdapter } from '../_shared/ai.ts'
 import { encrypt } from '../_shared/crypto.ts'
 import { parseAiOutput } from '../_shared/extraction.ts'
 import { env, HttpError, must, serveUser } from '../_shared/http.ts'
+import { isAllowedModel, PROVIDERS, suggestModel } from '../_shared/providers.ts'
 
 const Key = { provider: z.enum(PROVIDERS), key: z.string().trim().regex(/^[\x21-\x7e]{20,400}$/) }
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('models'), ...Key }),
-  z.object({ action: z.literal('save'), ...Key, model: z.string().regex(/^[\w.:-]{1,100}$/) }),
+  z.object({ action: z.literal('save'), ...Key, model: z.string().regex(/^[\w.:/~-]{1,100}$/) }),
   z.object({ action: z.literal('delete') }),
 ])
 
@@ -30,7 +31,11 @@ serveUser(async ({ admin, userId, body }) => {
   }
   const adapter = getAdapter(input.provider)
   try {
-    if (input.action === 'models') return { models: await adapter.listModels(input.key) }
+    if (input.action === 'models') {
+      const models = await adapter.listModels(input.key)
+      return { models, suggested: suggestModel(input.provider, models) }
+    }
+    if (!isAllowedModel(input.provider, input.model)) throw new HttpError(400, 'Choose one of the free models.')
 
     const output = await adapter.generate(input.key, input.model, buildInput(SAMPLE, new Date()))
     if (parseAiOutput(output, SAMPLE).kind !== 'match') {

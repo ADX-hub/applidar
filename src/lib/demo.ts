@@ -184,7 +184,7 @@ export function createDemoClient(onSignOut: () => void = () => {}) {
   const db = seed()
   const integrations = {
     google: { email: 'demo@example.com', status: 'active', last_synced_at: ago(0, 7) },
-    ai: { provider: 'gemini', last4: '4f2a', model: 'gemini-flash' } as null | { provider: string; last4: string; model: string },
+    ai: { provider: 'groq', last4: '4f2a', model: 'openai/gpt-oss-120b' } as null | { provider: string; last4: string; model: string },
   }
   const session = { access_token: 'demo', user: { id: 'demo-user', email: 'demo@example.com' } }
   const unavailable = (msg = 'Not available in demo mode.') =>
@@ -241,9 +241,9 @@ export function createDemoClient(onSignOut: () => void = () => {}) {
           integrations.google.last_synced_at = new Date().toISOString()
           return { data: { processed: 0, matched: 0, remaining: 0, needsReconnect: false, warning: null }, error: null }
         }
-        if (name === 'ai-key' && body.action === 'models') return { data: { models: ['demo-model'] }, error: null }
+        if (name === 'ai-key' && body.action === 'models') return { data: { models: ['demo-model', 'demo-model-large'], suggested: 'demo-model' }, error: null }
         if (name === 'ai-key' && body.action === 'save') {
-          integrations.ai = { provider: body.provider ?? 'gemini', last4: '4f2a', model: 'demo-model' }
+          integrations.ai = { provider: body.provider ?? 'groq', last4: '4f2a', model: 'demo-model' }
           return { data: {}, error: null }
         }
         if (name === 'ai-key' && body.action === 'delete') { integrations.ai = null; return { data: {}, error: null } }

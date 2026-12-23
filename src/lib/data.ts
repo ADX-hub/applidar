@@ -1,3 +1,4 @@
+import type { ProviderName } from '../../supabase/functions/_shared/providers.ts'
 import { supabase } from './supabase'
 
 export const STATUSES = ['applied', 'shortlisted', 'assessment', 'interview', 'offer', 'rejected', 'position_closed', 'withdrawn', 'no_response'] as const
@@ -58,7 +59,7 @@ export interface ReviewMessage {
 }
 export interface Integrations {
   google: { email: string; status: 'active' | 'needs_reconnect'; last_synced_at: string | null } | null
-  ai: { provider: string; last4: string; model: string } | null
+  ai: { provider: ProviderName; last4: string; model: string } | null
 }
 
 export const APP_COLUMNS =

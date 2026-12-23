@@ -1,4 +1,4 @@
-import { AiError, buildInput, getAdapter, type ProviderName } from './ai.ts'
+import { AiError, buildInput, getAdapter } from './ai.ts'
 import { decrypt } from './crypto.ts'
 import { needsHold, parseAiOutput, type Email, type Extraction } from './extraction.ts'
 import { buildQuery, gmailGet, ReconnectNeeded, toEmail, type GmailMessage } from './gmail.ts'
@@ -6,11 +6,14 @@ import { googleToken } from './google_auth.ts'
 import { env, HttpError, must, type Admin } from './http.ts'
 import { isIgnoredByUser, type IgnoreRule } from './ignore.ts'
 import { findApplication, type AppRow } from './match.ts'
+import { PROVIDER_INFO, type ProviderName } from './providers.ts'
 import { parseSender, parseWithRules, sourceOf } from './rules.ts'
 
 const COOLDOWN_MS = 2 * 60_000
 const BATCH = 20
 const MAX_ATTEMPTS = 3
+const AI_WAIT_MS = 100_000 // from the start of a run: later than this, don't wait for a per-minute AI limit
+const AI_WAITS = 3 // for one email
 const LOCK_SECONDS = 170 // longer than the 150 s function limit, so a crashed run unlocks itself
 const OVERLAP_MS = 24 * 3600_000 // re-list one extra day; the ledger removes duplicates
 const STALE_NOTE = 'Re-scan: this email no longer looks like an application. Delete this application if it is not one.'
@@ -23,7 +26,7 @@ export interface SyncResult {
   warning: string | null
 }
 
-interface Ai { label: string; generate(input: string): Promise<string> }
+interface Ai { label: string; free: boolean; generate(input: string): Promise<string> }
 interface Ctx {
   admin: Admin
   userId: string
@@ -31,6 +34,11 @@ interface Ctx {
   rescan: boolean
   ai: Ai | null
   aiPaused: boolean
+  /** Wait for a per-minute AI limit only until then. */
+  waitUntil: number
+  /** The browser calls again right away, so end this slice instead of giving up on AI. */
+  resumes: boolean
+  stop: boolean
   rules: IgnoreRule[]
   result: SyncResult
 }
@@ -55,7 +63,33 @@ async function loadAi(admin: Admin, userId: string): Promise<Ai | null> {
   if (!row) return null
   const provider = row.provider as ProviderName
   const key = await decrypt(row.api_key_enc, env('TOKEN_ENCRYPTION_KEY'), userId, `ai:${provider}`)
-  return { label: `AI (${row.model})`, generate: (input: string) => getAdapter(provider).generate(key, row.model, input) }
+  return { label: `AI (${row.model})`, free: PROVIDER_INFO[provider].group === 'Free', generate: (input: string) => getAdapter(provider).generate(key, row.model, input) }
+}
+
+/** Asks the AI, waiting out per-minute limits (free tiers have small ones) while there is time. */
+async function askAi(ctx: Ctx, input: string) {
+  for (let waits = 0; ; waits++) {
+    try {
+      return await ctx.ai!.generate(input)
+    } catch (e) {
+      const wait = e instanceof AiError ? e.retryAfterMs : null
+      if (!wait || waits >= AI_WAITS || Date.now() + wait > ctx.waitUntil) throw e
+      await new Promise((done) => setTimeout(done, wait))
+    }
+  }
+}
+
+/** The AI can't be used now. Stops using it in this run; everything else goes on. */
+function pauseAi(ctx: Ctx, e: AiError) {
+  if (e.retryAfterMs && ctx.resumes) {
+    ctx.stop = true
+    return
+  }
+  ctx.result.warning = e.kind !== 'rate_limit' ? e.message
+    : e.retryAfterMs ? 'The AI allows only a few emails a minute. The rest will continue on the next sync.'
+    : ctx.ai?.free ? 'Free AI limit reached for today, will continue on the next sync.' : e.message
+  ctx.ai = null
+  ctx.aiPaused = true
 }
 
 /**
@@ -173,7 +207,7 @@ async function processOne(ctx: Ctx, row: Row) {
     else if (ctx.aiPaused) await unclear(rules.company, true)
     else if (!ctx.ai) await unclear(rules.company)
     else {
-      const out = parseAiOutput(await ctx.ai.generate(buildInput(email, new Date(Number(msg.internalDate)))), email)
+      const out = parseAiOutput(await askAi(ctx, buildInput(email, new Date(Number(msg.internalDate)))), email)
       if (out.kind === 'match') {
         const sure = `${Math.round(out.data.confidence * 100)}% sure`
         const reason = `${ctx.ai.label}, ${sure}${out.evidence ? `: "${out.evidence}"` : ''}`.slice(0, 200)
@@ -185,10 +219,9 @@ async function processOne(ctx: Ctx, row: Row) {
     ctx.result.processed++
   } catch (e) {
     if (e instanceof AiError) {
-      // Not the email's fault: stop using AI in this run and leave this email waiting.
-      ctx.ai = null
-      ctx.aiPaused = true
-      ctx.result.warning = e.message
+      // Not the email's fault: leave this email waiting.
+      pauseAi(ctx, e)
+      if (ctx.stop) return
       await settle(before === 'job_related' ? {} : { result: 'pending_ai' })
     } else if (ctx.rescan) {
       await settle({}) // keep what was there
@@ -214,6 +247,7 @@ export async function syncUser(
     throw new HttpError(409, 'A sync is already running. Please wait a moment.')
   }
 
+  const startedAt = Date.now()
   const rescan = opts.rescan === true
   const result: SyncResult = { processed: 0, matched: 0, remaining: 0, needsReconnect: false, warning: null }
   let runId: string | null = null
@@ -240,26 +274,29 @@ export async function syncUser(
 
     const last = conn.last_listed_at ? Date.parse(conn.last_listed_at) : null
     if (!rescan && (last === null || Date.now() - last > COOLDOWN_MS)) {
-      const startedAt = new Date()
+      const listedAt = new Date()
       const profile = must(await admin.from('profiles').select('initial_sync_days').eq('user_id', userId).maybeSingle())
       const after = last === null
         ? new Date(Date.now() - (profile?.initial_sync_days ?? 90) * 24 * 3600_000)
         : new Date(last - OVERLAP_MS)
       await listNewMessages(admin, userId, token, after, rules)
-      must(await admin.from('google_connections').update({ last_listed_at: startedAt.toISOString() }).eq('user_id', userId))
+      must(await admin.from('google_connections').update({ last_listed_at: listedAt.toISOString() }).eq('user_id', userId))
       // Emails that waited for the AI provider get one new try per listing.
       must(await admin.from('processed_messages').update({ result: 'pending' }).eq('user_id', userId).eq('result', 'pending_ai'))
     }
 
-    const ctx: Ctx = { admin, userId, token, rescan, ai: await loadAi(admin, userId), aiPaused: false, rules, result }
-    while (Date.now() < deadline) {
+    const ctx: Ctx = {
+      admin, userId, token, rescan, ai: await loadAi(admin, userId), aiPaused: false,
+      waitUntil: startedAt + AI_WAIT_MS, resumes: trigger === 'manual', stop: false, rules, result,
+    }
+    while (Date.now() < deadline && !ctx.stop) {
       // Gmail ids grow over time, so this is roughly oldest first.
       const base = admin.from('processed_messages').select('gmail_message_id, attempts, result').eq('user_id', userId)
       const batch = must(await (rescan ? base.eq('rescan', true) : base.eq('result', 'pending'))
         .order('gmail_message_id').limit(BATCH)) as Row[]
       if (!batch.length) break
       for (const row of batch) {
-        if (Date.now() >= deadline) break
+        if (Date.now() >= deadline || ctx.stop) break
         await processOne(ctx, row)
       }
     }
