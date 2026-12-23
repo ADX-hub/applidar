@@ -187,6 +187,25 @@ describe('1.2 / 1.3 merging', () => {
   })
 })
 
+test('live data: statuses set by hand before round 2 are marked as such, also after the one-time merge', async () => {
+  const live = await createDb({
+    before: '20261223000001',
+    seed: async (d) => {
+      const user = (sql: string) => as(d, 'authenticated', A, sql)
+      await user(`insert into applications (company, job_title, platform, status) values ('By hand', 'Analyst', 'Other', 'rejected')`)
+      await user(`insert into applications (company, job_title, platform) values ('Untouched', 'Analyst', 'Other')`)
+      await user(`insert into applications (company, job_title, platform) values ('Merged', 'Analyst', 'LinkedIn')`)
+      await user(`insert into applications (company, job_title, platform, status) values ('Merged', 'Analyst', 'Other', 'rejected')`)
+    },
+  })
+  const rows = (await live.query<App>('select company, status, status_manual from applications order by company')).rows
+  expect(rows).toEqual([
+    { company: 'By hand', status: 'rejected', status_manual: true },
+    { company: 'Merged', status: 'rejected', status_manual: true },
+    { company: 'Untouched', status: 'applied', status_manual: false },
+  ])
+})
+
 describe('merging carries over everything the user entered on the removed row', () => {
   test('hand-entered rejection merges into the emailed application: notes, star, typed fields, manual status', async () => {
     const k = await record('m1', '2026-12-01', { ...data({ company: 'Fernway', job_title: 'Account Manager' }), location: 'Delhi' })

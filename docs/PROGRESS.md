@@ -14,6 +14,14 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - Statuses: Shortlisted / Next round, Position closed (labels: Assessment pending, Interview scheduled).
 - Rules: noise skipped (multi-job summaries, profile views, invitations, digests, AmbitionBox, alerts, walk-ins), careers-site and HiRist confirmations imported, multi-role emails split, platform = where you applied with the ATS as a separate field, TavoLingo via Lever.
 - UI: counts in nav and tabs, Gmail button per row, review actions (add, attach, ignore + always-ignore rules).
+2026-12-23: feedback round 2 (`docs/feedback-round-2.md`, kept out of git because it names real employers) built, 132 tests pass:
+- Duplicates: exact matches merge automatically (setting), others go to Possible duplicates (merge, keep both, delete one). A merge keeps all events, notes, star, typed fields and a status set by hand.
+- "Why?" per automatic status, weak phrases go to Needs review, screening = Shortlisted, Indeed role emails, No response after N days, stars.
+- Platforms per user, row numbers, bulk actions, Recently deleted (30 days; deleted emails are never re-imported).
+- Deployed: migrations `20261223000001` and `20261223000002`, 4 functions (401 without login checked).
+- **Pending approval:** `20261223000003_status_manual_backfill.sql`. The backfill in `...0001` had no effect (blocked by a trigger), so statuses set by hand before round 2 are not yet marked as such.
+- UI checked in demo mode by screenshot only; dialogs and bulk actions not clicked through.
+
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
 ## Next (in order)
