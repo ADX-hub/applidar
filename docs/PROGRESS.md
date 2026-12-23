@@ -14,14 +14,14 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - Statuses: Shortlisted / Next round, Position closed (labels: Assessment pending, Interview scheduled).
 - Rules: noise skipped (multi-job summaries, profile views, invitations, digests, AmbitionBox, alerts, walk-ins), careers-site and HiRist confirmations imported, multi-role emails split, platform = where you applied with the ATS as a separate field, TavoLingo via Lever.
 - UI: counts in nav and tabs, Gmail button per row, review actions (add, attach, ignore + always-ignore rules).
-2026-12-23: feedback round 2 (`docs/feedback-round-2.md`, kept out of git because it names real employers) built, 133 tests pass:
+2026-12-23: feedback round 2 (`docs/feedback-round-2.md`, kept out of git because it names real employers) built, 134 tests pass:
 - Duplicates: exact matches merge automatically (setting), others go to Possible duplicates (merge, keep both, delete one). A merge keeps all events, notes, star, typed fields and a status set by hand.
 - "Why?" per automatic status, weak phrases go to Needs review, screening = Shortlisted, Indeed role emails, No response after N days, stars.
 - Platforms per user, row numbers, bulk actions, Recently deleted (30 days; deleted emails are never re-imported).
 - Deployed: migrations `20261223000001` and `20261223000002`, 4 functions (401 without login checked).
 - `20261223000003_status_manual_backfill.sql` pushed: the backfill in `...0001` had no effect (blocked by a trigger). Checked live: statuses set by hand before round 2 are now marked as such.
 - Adding by hand warns when the same company and job title already exists, with a link to open it, or "Add anyway", which records "keep both" for the pair. Clicked through in a browser (demo mode).
-- **Pending approval:** `20261223000004_keep_both.sql`. Until it is pushed, "Add anyway" shows an error and adds nothing.
+- `20261223000004_keep_both.sql` pushed. Checked live: `keep_both` has an empty `search_path`, and only signed-in users can execute it (not anon or public).
 - Rest of the round 2 UI checked in demo mode by screenshot only; merge dialog and bulk actions not clicked through.
 
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
