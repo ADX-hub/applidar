@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from 'vitest'
 import { needsHold, type Email, type Extraction } from '../supabase/functions/_shared/extraction.ts'
 import { findApplication, normCompany, base, type AppRow } from '../supabase/functions/_shared/match.ts'
 import { parseWithRules } from '../supabase/functions/_shared/rules.ts'
-import { mergedStatus } from '../src/lib/merge.ts'
+import { mergeDefaults, mergedStatus } from '../src/lib/merge.ts'
 import { A, as, createDb } from './db.ts'
 import * as f from './fixtures.ts'
 
@@ -140,7 +140,7 @@ describe('1.2 / 1.3 merging', () => {
   test('merge by the user keeps every event, applies the chosen fields as edits, and removes the pair', async () => {
     const a = await record('m1', '2026-12-10', data({ job_title: 'Business Analyst' }))
     const b = await record('m2', '2026-12-12', data({ job_title: 'Business Analyst – Data', platform: 'Naukri', event_type: 'interview' }))
-    await record('m3', '2026-12-13', data({ event_type: 'note' }), b)
+    await record('m3', '2026-12-13', { ...data(), event_type: 'note' }, b)
     await maintain()
     expect(await pairs()).toHaveLength(1)
     await asUser('select merge_applications($1, $2, $3)', [a, b, { job_title: 'Business Analyst (Data)', platform: 'Naukri' }])
@@ -184,6 +184,50 @@ describe('1.2 / 1.3 merging', () => {
     expect(mergedStatus(row('interview', '2026-12-01', false), row('applied', '2026-12-05', false))).toBe('interview')
     expect(mergedStatus(row('applied', '2026-12-18', false), row('rejected', '2026-12-21', false))).toBe('rejected')
     expect(mergedStatus(row('withdrawn', '2026-12-01', true), row('rejected', '2026-12-05', false))).toBe('rejected')
+  })
+})
+
+describe('merging carries over everything the user entered on the removed row', () => {
+  test('hand-entered rejection merges into the emailed application: notes, star, typed fields, manual status', async () => {
+    const k = await record('m1', '2026-12-01', { ...data({ company: 'Fernway', job_title: 'Account Manager' }), location: 'Delhi' })
+    await asUser(`update applications set notes = 'kept note' where id = $1`, [k])
+    const [{ id: d }] = await asUser<{ id: string }>(`insert into applications
+      (company, job_title, platform, status, location, notes, starred, recruiter_name, next_action_date, applied_at)
+      values ('Fernway Ltd', 'Account-Manager', 'Other', 'rejected', 'Pune', 'removed note', true, 'Priya', '2026-12-30', '2026-12-05') returning id`)
+    const both = (await db.query<App & { status_at: string }>(
+      'select a.*, a.status_at::text, a.applied_at::text from applications a order by a.applied_at')).rows
+    const ui = mergeDefaults(both[0], both[1])
+    expect(await maintain()).toMatchObject({ merged: 1 })
+    const [m] = (await db.query<Record<string, unknown>>(`select *, next_action_date::text nad, applied_at::date::text ad from applications`)).rows
+    expect(m).toMatchObject({ id: k, company: 'Fernway Ltd', job_title: 'Account-Manager', platform: 'LinkedIn', location: 'Pune',
+      notes: 'kept note\n\nremoved note', starred: true, recruiter_name: 'Priya', nad: '2026-12-30', ad: '2026-12-01',
+      status: 'rejected', status_manual: true })
+    expect(ui).toMatchObject({ company: m.company, job_title: m.job_title, platform: m.platform, status: m.status })
+    expect(m.user_edited).toEqual(expect.arrayContaining(['company', 'job_title', 'platform', 'location', 'notes', 'recruiter_name']))
+    // Still protected: a re-scan of the original email changes none of it.
+    await record('m1', '2026-12-01', { ...data({ company: 'Fernway', job_title: 'Account Manager', platform: 'Naukri' }), location: 'Delhi' }, null, true)
+    expect(await app(k)).toMatchObject({ company: 'Fernway Ltd', platform: 'LinkedIn', status: 'rejected', location: 'Pune' })
+    expect(await app(d)).toBeUndefined()
+  })
+
+  test('typed on both: the kept value shows, the other stays in the history; "keep both" moves along; long notes are asked', async () => {
+    const insert = async (loc: string, platform: string, at: string, company = 'Acme') => (await asUser<{ id: string }>(
+      `insert into applications (company, job_title, platform, location, applied_at) values ($1, 'Data Analyst', $2, $3, $4) returning id`,
+      [company, platform, loc, at]))[0].id
+    const k = await insert('Pune', 'LinkedIn', '2026-12-01')
+    const d = await insert('Delhi', 'LinkedIn', '2026-12-02')
+    const e = await insert('Pune', 'Naukri', '2026-12-03')
+    const [x, y] = [d, e].sort()
+    await db.query(`insert into duplicate_pairs (user_id, app_a, app_b, status) values ($1, $2, $3, 'kept_both')`, [A, x, y])
+    await maintain()
+    expect((await events(k)).some((ev) => ev.details?.endsWith('You had entered location: Delhi'))).toBe(true)
+    expect(await pairs()).toMatchObject([{ status: 'kept_both' }])
+    for (const at of ['2026-12-01', '2026-12-02']) {
+      const id = await insert('Pune', 'LinkedIn', at, 'Globex')
+      await asUser(`update applications set notes = repeat('x', 6000) where id = $1`, [id])
+    }
+    expect(await maintain()).toMatchObject({ merged: 0 })
+    expect((await pairs()).filter((p) => p.status === 'open')).toHaveLength(1)
   })
 })
 
@@ -272,12 +316,13 @@ describe('2.4 stars and 3.3 Recently deleted', () => {
   })
 
   test('after 30 days Recently deleted is emptied, and the emails stay blocked', async () => {
+    const live = await record('m0', '2024-01-01', data({ company: 'Old but live' })) // never touched, whatever its age
     const id = await record('m1', '2026-12-01', data())
     await asUser(`update applications set deleted_at = now() - interval '29 days' where id = $1`, [id])
     expect((await db.query<{ n: number }>('select purge_deleted() n')).rows[0].n).toBe(0)
     await asUser(`update applications set deleted_at = now() - interval '31 days' where id = $1`, [id])
     expect((await db.query<{ n: number }>('select purge_deleted() n')).rows[0].n).toBe(1)
-    expect([await apps(), await ledger('m1')]).toEqual([[], 'deleted_by_user'])
+    expect([(await apps()).map((a) => a.id), await ledger('m1')]).toEqual([[live], 'deleted_by_user'])
   })
 
   test('deleting one role of a multi-role email leaves the email open for the others', async () => {

@@ -20,14 +20,20 @@ export function mergedStatus(a: StatusSide, b: StatusSide) {
   return ra > rb ? a.status : b.status
 }
 
-interface Side extends StatusSide { company: string; job_title: string | null; platform: string; applied_at: string }
+interface Side extends StatusSide { company: string; job_title: string | null; platform: string; applied_at: string; user_edited: string[] }
 
-/** Defaults shown in the merge dialog: the latest status, the earliest applied date, a known platform over Other. */
+/**
+ * Defaults shown in the merge dialog: the latest status, the earliest applied date, a known platform over Other,
+ * and a value the user typed over one read from an email. Same as public.merge_core.
+ */
 export function mergeDefaults(keep: Side, other: Side) {
+  const pick = (f: 'company' | 'job_title' | 'platform') =>
+    (other.user_edited.includes(f) && !keep.user_edited.includes(f) ? other[f] ?? keep[f] : keep[f] ?? other[f]) ?? ''
+  const unknown = (s: Side) => s.platform.toLowerCase() === 'other'
   return {
-    company: keep.company,
-    job_title: keep.job_title ?? other.job_title ?? '',
-    platform: keep.platform.toLowerCase() === 'other' ? other.platform : keep.platform,
+    company: pick('company'),
+    job_title: pick('job_title'),
+    platform: unknown(keep) ? other.platform : unknown(other) ? keep.platform : pick('platform'),
     status: mergedStatus(keep, other),
     applied_at: Date.parse(keep.applied_at) <= Date.parse(other.applied_at) ? keep.applied_at : other.applied_at,
   }

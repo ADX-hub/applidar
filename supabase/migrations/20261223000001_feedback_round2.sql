@@ -250,12 +250,12 @@ create function public.duplicate_candidates(p_user uuid)
 returns table (keep_id uuid, drop_id uuid, auto boolean, reason text)
 language sql stable set search_path = '' as $$
   with a as (
-    select id, applied_at, platform, lower(platform) lp, requisition_id, job_url,
+    select id, applied_at, platform, lower(platform) lp, requisition_id, job_url, coalesce(length(notes), 0) nl,
            public.norm_company(company) c, public.norm_text(job_title) t
     from public.applications where user_id = p_user and deleted_at is null
   ), p as (
     select x.id x_id, y.id y_id, x.platform xp, y.platform yp, x.t xt, y.t yt,
-           (x.lp = y.lp or x.lp = 'other' or y.lp = 'other') same_platform,
+           (x.lp = y.lp or x.lp = 'other' or y.lp = 'other') same_platform, x.nl + y.nl <= 9998 notes_fit,
            y.applied_at - x.applied_at <= interval '180 days' near,
            (x.requisition_id is not null and x.requisition_id = y.requisition_id)
              or (x.job_url is not null and x.job_url = y.job_url) same_id
@@ -265,8 +265,8 @@ language sql stable set search_path = '' as $$
                         and d.app_a = least(x.id, y.id) and d.app_b = greatest(x.id, y.id))
   )
   select x_id, y_id,
-    case when same_id then xt = '' or yt = '' or xt = yt or public.similar_titles(xt, yt)
-         else xt = yt and same_platform and near end,
+    notes_fit and case when same_id then xt = '' or yt = '' or xt = yt or public.similar_titles(xt, yt)
+                       else xt = yt and same_platform and near end,
     case when same_id then 'Same company and requisition ID or job link'
          when xt = yt and same_platform and near then 'Same company, job title and platform'
          when xt = yt and same_platform then 'Same company, job title and platform, but applied more than 180 days apart'
@@ -274,6 +274,13 @@ language sql stable set search_path = '' as $$
          else 'Same company, similar job title' end
   from p
   where same_id or (xt <> '' and (xt = yt or public.similar_titles(xt, yt)))
+$$;
+
+-- One field of a merge: a value the user typed beats one read from an email, then the kept row beats the other.
+create function public.merge_pick(p_field text, k_edited text[], d_edited text[], k_value text, d_value text) returns text
+language sql immutable set search_path = '' as $$
+  select case when p_field = any (d_edited) and not p_field = any (k_edited) then coalesce(d_value, k_value)
+              else coalesce(k_value, d_value) end
 $$;
 
 -- Combines two applications into p_keep. All events of both are kept. With p_reason (automatic merge) the fields
@@ -285,39 +292,58 @@ declare
   k public.applications;
   d public.applications;
   w public.applications;  -- whose status survives
+  m public.applications;  -- the result
+  v_lost text;            -- values the user typed on d that the result doesn't show
 begin
   if p_keep = p_drop then raise exception 'Cannot merge an application with itself'; end if;
   select * into strict k from public.applications where id = p_keep and user_id = p_user and deleted_at is null for update;
   select * into strict d from public.applications where id = p_drop and user_id = p_user and deleted_at is null for update;
+  if length(k.notes) + length(d.notes) + 2 > 10000 then
+    raise exception 'The notes of both applications are too long to combine';
+  end if;
   w := case when public.merge_status(k.status, k.status_at, k.status_manual, d.status, d.status_at, d.status_manual) = 1
             then k else d end;
 
   perform set_config('jobtrail.from_email', '1', true);
   update public.application_events set application_id = k.id where user_id = p_user and application_id = d.id;
   update public.applications set
-    job_title = coalesce(k.job_title, d.job_title),
-    platform = case when lower(k.platform) = 'other' then d.platform else k.platform end,
+    company = public.merge_pick('company', k.user_edited, d.user_edited, k.company, d.company),
+    job_title = public.merge_pick('job_title', k.user_edited, d.user_edited, k.job_title, d.job_title),
+    platform = case when lower(k.platform) = 'other' then d.platform when lower(d.platform) = 'other' then k.platform
+                    else public.merge_pick('platform', k.user_edited, d.user_edited, k.platform, d.platform) end,
     ats = coalesce(k.ats, d.ats),
-    location = coalesce(k.location, d.location),
-    work_mode = coalesce(k.work_mode, d.work_mode),
-    job_url = coalesce(k.job_url, d.job_url),
-    requisition_id = coalesce(k.requisition_id, d.requisition_id),
-    recruiter_name = coalesce(k.recruiter_name, d.recruiter_name),
-    recruiter_email = coalesce(k.recruiter_email, d.recruiter_email),
-    next_action_date = coalesce(k.next_action_date, d.next_action_date),
+    location = public.merge_pick('location', k.user_edited, d.user_edited, k.location, d.location),
+    work_mode = public.merge_pick('work_mode', k.user_edited, d.user_edited, k.work_mode, d.work_mode),
+    job_url = public.merge_pick('job_url', k.user_edited, d.user_edited, k.job_url, d.job_url),
+    requisition_id = public.merge_pick('requisition_id', k.user_edited, d.user_edited, k.requisition_id, d.requisition_id),
+    recruiter_name = public.merge_pick('recruiter_name', k.user_edited, d.user_edited, k.recruiter_name, d.recruiter_name),
+    recruiter_email = public.merge_pick('recruiter_email', k.user_edited, d.user_edited, k.recruiter_email, d.recruiter_email),
+    next_action_date = public.merge_pick('next_action_date', k.user_edited, d.user_edited, k.next_action_date::text, d.next_action_date::text)::date,
     notes = case when k.notes is null then d.notes when d.notes is null then k.notes
-                 else left(k.notes || E'\n\n' || d.notes, 10000) end,
+                 else k.notes || E'\n\n' || d.notes end,
     applied_at = least(k.applied_at, d.applied_at),
     status = w.status, status_at = w.status_at, status_manual = w.status_manual,
     confidence = greatest(k.confidence, d.confidence),
     starred = k.starred or d.starred,
     needs_review = k.needs_review or d.needs_review,
     user_edited = array(select distinct f from unnest(k.user_edited || d.user_edited) f)
-  where id = k.id;
+  where id = k.id returning * into m;
+  -- Not shown any more, but still in the history. (Its applied date is in the text below.)
+  select string_agg(format('%s: %s', replace(f, '_', ' '), to_jsonb(d) ->> f), '; ') into v_lost
+  from unnest(d.user_edited) f
+  where f not in ('notes', 'applied_at') and to_jsonb(d) ->> f is distinct from to_jsonb(m) ->> f and to_jsonb(d) ->> f is not null;
+  -- "Keep both" answers about d now apply to k.
+  insert into public.duplicate_pairs (user_id, app_a, app_b, status, reason)
+  select p_user, least(k.id, x.other), greatest(k.id, x.other), 'kept_both', x.reason
+  from (select case when app_a = d.id then app_b else app_a end other, reason from public.duplicate_pairs
+        where user_id = p_user and status = 'kept_both' and d.id in (app_a, app_b)) x
+  where x.other <> k.id
+  on conflict (user_id, app_a, app_b) do update set status = 'kept_both';
   insert into public.application_events (user_id, application_id, event_type, details, source, reason)
   values (p_user, k.id, 'note',
           left(format('%s %s%s (%s, applied %s)', case when p_reason is null then 'Merged by you with' else 'Merged automatically with' end,
-                      d.company, coalesce(' · ' || d.job_title, ''), d.platform, to_char(d.applied_at, 'FMDD Mon YYYY')), 2000),
+                      d.company, coalesce(' · ' || d.job_title, ''), d.platform, to_char(d.applied_at, 'FMDD Mon YYYY'))
+               || coalesce('. You had entered ' || v_lost, ''), 2000),
           case when p_reason is null then 'manual' else 'rules' end, p_reason);
   delete from public.applications where id = d.id;  -- nothing is lost: its events now belong to k
   perform set_config('jobtrail.from_email', '', true);
@@ -582,7 +608,7 @@ revoke all on function
   public.seed_platforms(uuid), public.map_platform(uuid, text), public.on_application_removed(), public.purge_deleted(),
   public.norm_text(text), public.norm_company(text), public.same_company(text, text), public.similar_titles(text, text),
   public.merge_status(text, timestamptz, boolean, text, timestamptz, boolean), public.duplicate_candidates(uuid),
-  public.merge_core(uuid, uuid, uuid, jsonb, text), public.detect_duplicates(uuid), public.mark_no_response(uuid),
+  public.merge_pick(text, text[], text[], text, text), public.merge_core(uuid, uuid, uuid, jsonb, text), public.detect_duplicates(uuid), public.mark_no_response(uuid),
   public.maintain_applications(uuid), public.merge_applications(uuid, uuid, jsonb), public.check_duplicates(),
   public.rename_platform(uuid, text), public.delete_platform(uuid, text)
   from public, anon, authenticated;
@@ -591,7 +617,7 @@ grant execute on function public.merge_applications(uuid, uuid, jsonb), public.c
 grant execute on function
   public.map_platform(uuid, text), public.norm_text(text), public.norm_company(text), public.same_company(text, text),
   public.similar_titles(text, text), public.merge_status(text, timestamptz, boolean, text, timestamptz, boolean),
-  public.duplicate_candidates(uuid), public.merge_core(uuid, uuid, uuid, jsonb, text), public.detect_duplicates(uuid),
+  public.duplicate_candidates(uuid), public.merge_pick(text, text[], text[], text, text), public.merge_core(uuid, uuid, uuid, jsonb, text), public.detect_duplicates(uuid),
   public.mark_no_response(uuid), public.maintain_applications(uuid)
   to service_role;
 
