@@ -196,6 +196,13 @@ export function createDemoClient(onSignOut: () => void = () => {}) {
   const rpcs: Record<string, (args: Record<string, unknown>) => Result> = {
     my_integrations: () => ok(structuredClone(integrations)),
     check_duplicates: () => ok(0),
+    keep_both: ({ p_app, p_others }) => {
+      for (const other of p_others as string[]) {
+        const [app_a, app_b] = [p_app as string, other].sort()
+        db.duplicate_pairs.push({ app_a, app_b, status: 'kept_both', reason: null, created_at: new Date().toISOString() })
+      }
+      return ok()
+    },
     merge_applications: ({ p_keep, p_drop, p_fields }) => {
       const keep = db.applications.find((a) => a.id === p_keep)
       const drop = db.applications.find((a) => a.id === p_drop)

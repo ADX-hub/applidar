@@ -44,17 +44,26 @@ export default function ApplicationForm({ initial, platforms, existing = [], fro
       recruiter_name: get('recruiter_name'), recruiter_email: get('recruiter_email'),
       next_action_date: get('next_action_date'), notes: get('notes'), needs_review: false,
     }
-    const matches = initial.id || addAnyway.current ? [] : findSameJob(existing, values.company ?? '', values.job_title)
+    const matches = initial.id ? [] : findSameJob(existing, values.company ?? '', values.job_title)
+    const separate = addAnyway.current
     addAnyway.current = false
-    setSame(matches)
-    if (matches.length) return
+    if (matches.length && !separate) return setSame(matches)
     setBusy(true)
     setError('')
     try {
       if (isNewPlatform(platforms, values.platform)) await addPlatform(values.platform)
       const table = supabase.from('applications')
       const query = initial.id ? table.update(values).eq('id', initial.id) : table.insert(values)
-      await onSaved(check(await query.select(APP_COLUMNS).single()) as Application)
+      const app = check(await query.select(APP_COLUMNS).single()) as Application
+      if (matches.length) {
+        // "Add anyway" means keep both. Before onSaved, which checks for duplicates and would merge them.
+        const { error: failed } = await supabase.rpc('keep_both', { p_app: app.id, p_others: matches.map((m) => m.id) })
+        if (failed) {
+          await supabase.from('applications').delete().eq('id', app.id) // so trying again doesn't add it twice
+          throw new Error('Could not add it as a separate application. Please try again.')
+        }
+      }
+      await onSaved(app)
       onClose()
     } catch (err) {
       setError(message(err))
@@ -107,7 +116,7 @@ export default function ApplicationForm({ initial, platforms, existing = [], fro
             </ul>
             <p className="mb-2">
               {fromEmail && 'To add this email to it, cancel and use "Attach to existing". '}
-              If you add it anyway, it is merged into the existing one when the platform matches too, or listed under Possible duplicates.
+              If you add it anyway, both are kept as separate applications, and you won't be asked about them again.
             </p>
             <Button variant="outline" onClick={(e) => { addAnyway.current = true; e.currentTarget.form?.requestSubmit() }}>Add anyway</Button>
           </Alert>

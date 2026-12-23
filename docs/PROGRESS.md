@@ -20,7 +20,8 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - Platforms per user, row numbers, bulk actions, Recently deleted (30 days; deleted emails are never re-imported).
 - Deployed: migrations `20261223000001` and `20261223000002`, 4 functions (401 without login checked).
 - `20261223000003_status_manual_backfill.sql` pushed: the backfill in `...0001` had no effect (blocked by a trigger). Checked live: statuses set by hand before round 2 are now marked as such.
-- Adding by hand warns when the same company and job title already exists, with a link to open it, or "Add anyway". Clicked through in a browser (demo mode).
+- Adding by hand warns when the same company and job title already exists, with a link to open it, or "Add anyway", which records "keep both" for the pair. Clicked through in a browser (demo mode).
+- **Pending approval:** `20261223000004_keep_both.sql`. Until it is pushed, "Add anyway" shows an error and adds nothing.
 - Rest of the round 2 UI checked in demo mode by screenshot only; merge dialog and bulk actions not clicked through.
 
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.

@@ -214,6 +214,25 @@ test('adding by hand: the same company and job title is found however it is type
   expect(findSameJob(list, 'Globex', null)).toEqual([list[1]])
 })
 
+test('"Add anyway" keeps both: exact matches are neither merged nor listed, now or after a sync', async () => {
+  const add = async (platform: string) => (await asUser<{ id: string }>(
+    `insert into applications (company, job_title, platform) values ('Quillmark Labs', 'AI Engineer', $1) returning id`, [platform]))[0].id
+  const first = await record('m1', '2026-12-01', data({ company: 'Quillmark Labs', job_title: 'AI Engineer' }))
+  const second = await add('LinkedIn') // same platform: would merge
+  await asUser('select keep_both($1, $2)', [second, [first]])
+  const third = await add('Naukri') // other platform: would be listed
+  await asUser('select keep_both($1, $2)', [third, [first, second]])
+  expect((await asUser<{ n: number }>('select check_duplicates() n'))[0].n).toBe(0)
+  expect(await maintain()).toMatchObject({ merged: 0 })
+  expect(await apps()).toHaveLength(3)
+  expect((await pairs()).map((p) => p.status)).toEqual(['kept_both', 'kept_both', 'kept_both'])
+
+  // Only for those pairs: one more, added without the answer, is still merged.
+  await add('Referral')
+  await add('Referral')
+  expect((await asUser<{ n: number }>('select check_duplicates() n'))[0].n).toBe(1)
+})
+
 describe('merging carries over everything the user entered on the removed row', () => {
   test('hand-entered rejection merges into the emailed application: notes, star, typed fields, manual status', async () => {
     const k = await record('m1', '2026-12-01', { ...data({ company: 'Fernway', job_title: 'Account Manager' }), location: 'Delhi' })

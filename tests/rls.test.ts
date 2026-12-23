@@ -81,6 +81,11 @@ test('round 2: platforms and duplicate pairs are guarded', async () => {
   const bApps = (await db.query<{ id: string }>('select id from applications where user_id = $1', [B])).rows
   await expect(as(db, 'authenticated', A, 'select merge_applications($1, $2, $3)', [bApps[0].id, bApps[1].id, {}])).rejects.toThrow()
   expect((await db.query('select 1 from applications where user_id = $1', [B])).rows).toHaveLength(2)
+  await expect(as(db, 'authenticated', A, 'select keep_both($1, $2)', [bApps[0].id, [bApps[1].id]])).rejects.toThrow(/not found/)
+  await expect(as(db, 'anon', null, 'select keep_both($1, $2)', [bApps[0].id, [bApps[1].id]])).rejects.toThrow(/permission denied/)
+  const [aApp] = (await db.query<{ id: string }>('select id from applications where user_id = $1 limit 1', [A])).rows
+  await as(db, 'authenticated', A, 'select keep_both($1, $2)', [aApp.id, [bApps[0].id]]) // B's application is ignored
+  expect((await db.query(`select 1 from duplicate_pairs where status = 'kept_both'`)).rows).toEqual([])
   for (const fn of ['detect_duplicates($1)', 'mark_no_response($1)', 'maintain_applications($1)', 'merge_core($1, $1, $1, \'{}\', null)']) {
     await expect(as(db, 'authenticated', A, `select ${fn}`, [B])).rejects.toThrow(/permission denied/)
   }
