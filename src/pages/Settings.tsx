@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import AiCard, { type Note } from '../components/AiCard'
 import AiModeCard from '../components/AiModeCard'
+import KeyGuides from '../components/KeyGuides'
 import { PlatformsCard, RecentlyDeletedCard, TrackingCard } from '../components/SettingsSections'
 import { Alert, Button, Card, Field, Select } from '../components/ui'
 import { confirmCheck, runCheck, type AiMode, type SyncResult } from '../lib/ai'
@@ -111,6 +112,7 @@ export default function Settings() {
       </Card>
 
       <AiCard ai={data.ai} busy={busy} act={act} reload={load} />
+      <KeyGuides />
       <AiModeCard ai={data.ai} mode={mode} setMode={setMode} busy={busy} act={act} />
 
       <TrackingCard />

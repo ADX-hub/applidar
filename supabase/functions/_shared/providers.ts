@@ -42,7 +42,7 @@ export const PROVIDER_INFO: Record<ProviderName, ProviderInfo> = {
     badge: '🟡 Free · may train on your emails',
     privacy: 'On the free tier, Google may use what you send to improve its products, and people may read it. That would include the text of your job emails. Google asks you not to send personal or confidential information there. The paid tier does not do this.',
     tone: 'warn',
-    source: 'https://ai.google.dev/gemini-api/terms#data-use-unpaid',
+    source: 'https://ai.google.dev/gemini-api/terms',
     limits: 'Google shows your daily limit only in AI Studio; it depends on your account and the model.',
     limitsSource: 'https://ai.google.dev/gemini-api/docs/rate-limits',
     emailsPerDay: null,

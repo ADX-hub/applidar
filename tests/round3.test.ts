@@ -1,6 +1,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AiError, buildInput, getAdapter, retryDelay } from '../supabase/functions/_shared/ai.ts'
+import { GUIDES } from '../src/lib/guides.ts'
 import { encrypt } from '../supabase/functions/_shared/crypto.ts'
 import { parseAiOutput, type Email } from '../supabase/functions/_shared/extraction.ts'
 import { estimate, isAllowedModel, PROVIDER_INFO, PROVIDERS, suggestModel, type ProviderName } from '../supabase/functions/_shared/providers.ts'
@@ -497,4 +498,15 @@ test('the round 3 migrations leave existing data as it is', async () => {
   expect(await read(d)).toEqual(before)
   expect((await d.query('select ai_mode from profiles where user_id = $1', [A])).rows).toEqual([{ ai_mode: 'unclear' }])
   expect((await d.query('select ai_task, ai_read from processed_messages')).rows).toEqual([{ ai_task: null, ai_read: false }])
+})
+
+test('3 every provider has a guide that links only to its own site', () => {
+  const site: Record<ProviderName, RegExp> = {
+    groq: /^https:\/\/console\.groq\.com\//, gemini: /^https:\/\/(aistudio\.google\.com|ai\.google\.dev)\//, openrouter: /^https:\/\/openrouter\.ai\//,
+    mistral: /^https:\/\/(console|docs)\.mistral\.ai\//, anthropic: /^https:\/\/platform\.claude\.com\//, openai: /^https:\/\/(platform|developers)\.openai\.com\//,
+  }
+  for (const p of PROVIDERS) {
+    expect(GUIDES[p].steps.length, p).toBeGreaterThan(2)
+    for (const url of [GUIDES[p].keyPage, GUIDES[p].docs]) expect(url).toMatch(site[p])
+  }
 })

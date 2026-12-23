@@ -24,6 +24,13 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - `20261223000004_keep_both.sql` pushed. Checked live: `keep_both` has an empty `search_path`, and only signed-in users can execute it (not anon or public).
 - Rest of the round 2 UI checked in demo mode by screenshot only; merge dialog and bulk actions not clicked through.
 
+2026-12-23: feedback round 3 (`docs/feedback-round-3.md`, kept out of git) built, 174 tests pass. **Not deployed yet: migrations `20261224000001` and `20261224000002` wait for the user's OK, then push them and redeploy the functions.** Until then this frontend can't load the dashboard from the live project.
+- Providers: Groq, OpenRouter and Mistral added (one shared adapter). Facts, sources, limits and default models are in `_shared/providers.ts`; update `CHECKED` there after re-checking them. Mistral is under Paid: its free mode no longer includes API use.
+- Limits: a per-minute limit is waited out; a daily one pauses AI, leaves the emails queued, and the rest of the sync goes on.
+- AI modes (`profiles.ai_mode`): unclear (default), fill (`ai_fill`), check (`ai_suggest`, `ai_suggestions`, `resolve_suggestions`). Queue: `processed_messages.ai_task`, continued by every sync.
+- Key guides: `src/lib/guides.ts`.
+- Tested with fake provider and Gmail replies on the real migrations, and clicked through in a browser in demo mode. No real AI key has been used with any provider.
+
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
 ## Next (in order)
