@@ -65,38 +65,52 @@ const CONFIRM_SUBJECT =
   /thank(s| you) for (applying|your (job )?application|your interest)|application (was |has been |is )?(successfully )?(sent|received|submitted|confirmation|acknowledg\w*)|^indeed application:|\byou(('ve| have)? successfully)? applied|we('ve| have)? received your application|confirming (the )?receipt/i
 const ACK =
   /thank(s| you) for (applying|your application|submitting your application|your interest in)|received your (job )?application|application (was |has been |is )?(successfully )?(received|submitted|sent)|items were sent to|\byou(('ve| have)? successfully| have)? applied (to|for)\b|\byou(('ve| have)? successfully| have) applied|application was viewed|confirm(ing)? (the )?receipt of your|added (you |your (profile|application|cv|resume) )?to (our|the) (talent |candidate |hiring )?pipeline/i
+// Clear rejections. The weak ones below can appear in other mail ("you compete with other candidates"), so
+// on their own they put the email in Needs review instead of changing the status.
 const REJECT =
-  /\bnot (be )?(moving|proceeding|progressing|move|proceed|progress) (forward|ahead|further|with)|with (other|another) (candidate|applicant)s?|decided not to|not been (selected|shortlisted|successful)|(was|were) not (selected|shortlisted|successful)|no longer (under|in|being) consider|regret to inform/i
+  /\bnot (be )?(moving|proceeding|progressing|move|proceed|progress) (forward|ahead|further|with)|decided (not to (move|proceed|progress|pursue|continue)|to (move|go|proceed) (forward|ahead) with (other|another))|not been (selected|shortlisted|successful)|(was|were) not (selected|shortlisted|successful)|no longer (under|in|being) consider|regret to inform|unable to (offer you|move forward|progress)/i
+const REJECT_WEAK = /with (other|another) (candidate|applicant)s?|decided not to/i
 // The employer filled or removed the job: not a rejection of the user.
 const CLOSED =
   /position (has been |was |is )?(already )?(filled|closed)|(job|position|posting|role|opening|requisition|vacancy) (you applied (to|for) )?(is |has been |was )?(now )?(no longer (available|open|active)|filled|closed|cancelled|canceled|withdrawn|removed|put on hold)|(recruiter|employer|company|hiring team) (has )?(removed|closed|withdrawn) (this|the) (job|position|posting|opening)|no longer accepting applications/i
 const INTERVIEW =
   /invit(e|ing|ation)\b[^.\n]{0,40}\binterview\b|schedule (an|your|the) (\w+ ){0,3}interview|interview (has been |is )?(scheduled|confirmed|invitation)|complete (your|the) (\w+ ){0,2}interview/i
 const ASSESS =
-  /(complete|take|start|invited? (you )?to)\b[^.\n]{0,60}\b(assessment|coding (test|challenge)|online test|hackerrank|codility|hackerearth|take-home)\b|(assessment|coding (test|challenge)|online test) (invitation|invite|link)|assessment (will be |has been |is )?assigned|assigned (you )?(an|the|your) assessment/i
+  /(complete|take|start|submit|attempt|invited? (you )?to)\b[^.\n]{0,60}\b(assessment|assignment|coding (test|challenge)|online test|hackerrank|codility|hackerearth|take-home)\b|(assessment|coding (test|challenge)|online test) (invitation|invite|link)|assessment (will be |has been |is )?assigned|assigned (you )?(an|the|your) assessment/i
+// A test platform link means a real test, even when the email also talks about screening.
+const TEST_LINK = /^https:\/\/([\w-]+\.)*(hackerrank|codility|hackerearth|mettl|testgorilla|imocha|codesignal|testdome|glider)\.(com|ai|io)\//i
+// Invited to screening is the next round, not an assessment.
+const SCREENING =
+  /\b(invit\w*|selected|shortlisted|moved|progress\w*|advanc\w*|congratulations)\b[^.\n]{0,60}\bscreening\b|\bscreening (call|round|stage|step|interview)\b/i
 const SHORTLIST =
-  /\bshortlisted\b|moved (you |your (profile|application) )?(forward |ahead )?to the next (round|stage|step)|(selected|chosen|cleared|qualified) for the next (round|stage|step)/i
+  /\bshortlisted\b|moved (you |your (profile|application) )?(forward |ahead )?to the next (round|stage|step)|(selected|chosen|cleared|qualified) for the next (round|stage|step)|\bnext round\b/i
 const JOB_SIGNAL =
   /\b(application|applied|applying|applicant|candidate|candidature|recruit\w*|hiring|interview\w*|assessment|shortlist\w*|job offer|offer letter|requisition|position|vacancy)\b/i
 
-/** True if the pattern occurs outside a conditional sentence ("if you are selected, we will schedule an interview"). */
-function states(re: RegExp, text: string) {
-  return text.split(/(?<=[.!?])\s+|\n{2,}/).some((sentence) => {
+/** The phrase matching the pattern outside a conditional sentence ("if you are selected, we will schedule an interview"). */
+function stated(re: RegExp, text: string): string | null {
+  for (const sentence of text.split(/(?<=[.!?])\s+|\n{2,}/)) {
     const m = re.exec(sentence)
-    return m !== null && !/\b(if|should you|whether|in case)\b/i.test(sentence.slice(0, m.index + m[0].length))
-  })
+    if (m && !/\b(if|should you|whether|in case)\b/i.test(sentence.slice(0, m.index + m[0].length))) return m[0]
+  }
+  return null
 }
+
+/** "Why?" for an event: which rule, and the few words that triggered it. Never more of the email. */
+const reasonOf = (rule: string, phrase: string, weak = false) =>
+  `${weak ? 'Unclear, so not applied: rule' : 'Rule'} "${rule}": "${phrase.replace(/\s+/g, ' ').trim().slice(0, 60)}"`
 
 const ROLE =
   /\b(engineer|developer|analyst|manager|intern|internship|designer|scientist|consultant|associate|lead|specialist|architect|administrator|executive|trainee|officer|tester|programmer|sde|head|director|representative|raters?|trainers?|transcriptionist|annotator|professionals?)\b/i
 const TEAM_WORDS = '(hiring|recruiting|recruitment|resourcing|talent( acquisition| attraction( and acquisition)?)?|careers?|hr|people|jobs) team'
 const NOT_A_COMPANY = new RegExp(`^(us|you|this|that|a|an|your|we|be|it|any|all|other|another|has|have|is|was|were|been|will|following)\\b|^the following\\b|^[a-z]{0,4}[-_]?\\d+$|^${TEAM_WORDS}$`, 'i')
 
-function clean(s: string | undefined, max: number) {
+/** A name cut from text. A " - " ends it ("Acme - Pune"), except inside a title already bounded by "at Company". */
+function clean(s: string | undefined, max: number, keepDash = false) {
   const v = s
     ?.replace(/\s+/g, ' ')
     .replace(/^(the|our)\s+/i, '')
-    .split(/[!|]|[.,;:](?=\s|$)|\s[-–—]\s/)[0]
+    .split(keepDash ? /[!|]|[.,;:](?=\s|$)/ : /[!|]|[.,;:](?=\s|$)|\s[-–—]\s/)[0]
     .replace(/\s+(position|role|job|opening)$/i, '')
     .replace(new RegExp(`\\s+${TEAM_WORDS}$`, 'i'), '') // "Acme Hiring team" -> "Acme"
     .replace(/^["'“”‘’*\s]+|["'“”‘’*\s]+$/g, '')
@@ -129,7 +143,7 @@ function findNames(email: Email) {
   for (const source of [email.subject, email.text.slice(0, 2500)]) {
     for (const re of PAIRS) {
       const m = re.exec(source)
-      const t = clean(m?.[1], 150)
+      const t = clean(m?.[1], 150, true) // "Data Engineer - Search Tools at Acme": the dash is part of the title
       const c = clean(m?.[2], 80)
       if (t && c && !ROLE.test(c) && !NOT_A_COMPANY.test(c)) return { title: t, company: c }
     }
@@ -197,7 +211,7 @@ function domainLabel(domain: string) {
 /** A company emailing from its own domain: the sender name if it says something, else the domain. */
 function companyFromSiteSender(from: string) {
   const { name, domain } = parseSender(from)
-  const fromName = clean(name.replace(new RegExp(`\\b${TEAM_WORDS}\\b|\\b(talent acquisition|talent attraction( and acquisition)?|recruiting|recruitment|careers?|interviews?|no-?reply)\\b`, 'gi'), ' ').replace(/\s+/g, ' ').trim(), 80)
+  const fromName = clean(name.replace(new RegExp(`\\b${TEAM_WORDS}\\b|\\b(talent( acquisition| attraction( and acquisition)?)?|recruiting|recruitment|careers?|interviews?|no-?reply)\\b`, 'gi'), ' ').replace(/\s+/g, ' ').trim(), 80)
   if (fromName && !USELESS_NAME.test(fromName) && !/@/.test(fromName)) return fromName
   const label = domainLabel(domain)
   return label.length >= 2 ? titleCase(label) : null
@@ -222,6 +236,29 @@ function jobUrl(links: string[]) {
   return null
 }
 
+// Indeed sends one email per application; alerts and "jobs for you" are already filtered out above.
+const INDEED_APPLIED = /help you get started|your application|next steps|application (submitted|sent)|you applied/i
+const INDEED_TITLES = [
+  /^indeed application:\s*(.{2,120})/i,
+  /\byour (.{3,100}?) application\b/i,
+  /\b(?:application|applied) (?:for|to) (.{3,100}?)(?:\s+(?:at|with)\s+.*)?$/i,
+]
+/** The role in an Indeed subject, if it names one. */
+function indeedTitle(subject: string) {
+  for (const re of INDEED_TITLES) {
+    const t = clean(re.exec(subject)?.[1], 120)
+    if (t && ROLE.test(t) && !/\bindeed\b/i.test(t)) return t
+  }
+  return null
+}
+/** Indeed shows the role on one line and "Company - City" on the next. */
+function companyBelowTitle(text: string, title: string) {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
+  const i = lines.findIndex((l) => l.toLowerCase() === title.toLowerCase())
+  const c = i >= 0 ? clean(lines[i + 1]?.split(/\s[-–·]\s/)[0], 80) : null
+  return c && !NOT_A_COMPANY.test(c) && !ROLE.test(c) && !/application|submitted|indeed/i.test(c) ? c : null
+}
+
 export type RulesResult =
   | { kind: 'match'; data: Extraction }
   | { kind: 'ignore'; unlessKnownThread?: boolean }
@@ -240,19 +277,52 @@ export function parseWithRules(email: Email): RulesResult {
   if (!JOB_SIGNAL.test(all)) return { kind: 'ignore' }
   if (!confirm && WALK_IN.test(email.subject)) return { kind: 'ignore', unlessKnownThread: true }
 
-  let type: EventType | null = null
-  if (states(REJECT, all)) type = 'rejected'
-  else if (states(CLOSED, all)) type = 'position_closed'
-  else if (!confirm && states(INTERVIEW, all)) type = 'interview'
-  else if (!confirm && states(ASSESS, all)) type = 'assessment'
-  else if (!confirm && states(SHORTLIST, all)) type = 'shortlisted'
-  else if (confirm || states(ACK, all)) {
-    type = platform?.kind === 'board' && !/viewed/i.test(email.subject) ? 'applied' : 'acknowledged'
+  // Decide the status, remembering the rule and phrase for "Why?".
+  let type = null as EventType | null // set inside set() below, so not narrowed
+  let reason = ''
+  let weak = false
+  const set = (t: EventType, rule: string, phrase: string | null) => {
+    if (type || !phrase) return
+    type = t
+    reason = reasonOf(rule, phrase)
   }
+  const positive = () => [SCREENING, INTERVIEW, ASSESS, SHORTLIST].some((re) => stated(re, all))
+  const reject = stated(REJECT, all)
+  const weakReject = reject ? null : stated(REJECT_WEAK, all)
+  if (reject || weakReject) {
+    set('rejected', 'rejection', reject ?? weakReject)
+    // A weak phrase, or a rejection next to an invitation: let the user decide.
+    weak = !reject || positive()
+    if (weak) reason = reasonOf('rejection', reject ?? weakReject!, true)
+  }
+  set('position_closed', 'position closed', stated(CLOSED, all))
+  if (!confirm) {
+    if (email.links.some((l) => TEST_LINK.test(l))) set('assessment', 'assessment', stated(ASSESS, all))
+    set('shortlisted', 'screening / next round', stated(SCREENING, all))
+    set('interview', 'interview invitation', stated(INTERVIEW, all))
+    set('assessment', 'assessment', stated(ASSESS, all))
+    set('shortlisted', 'shortlisted', stated(SHORTLIST, all))
+  }
+  const ack = confirm ? CONFIRM_SUBJECT.exec(email.subject)?.[0] ?? null : stated(ACK, all)
+  set(platform?.kind === 'board' && !/viewed/i.test(email.subject) ? 'applied' : 'acknowledged', 'application confirmation', ack)
 
   const names = findNames(email)
-  const company = names.company
+  let company = names.company
     ?? (platform?.kind === 'ats' ? companyFromAtsSender(email.from) : platform ? null : companyFromSiteSender(email.from))
+  let title = names.title
+
+  // Indeed: an email about one named role is an application, unless it is an alert (filtered above).
+  if (platform?.name === 'Indeed' && (type === null || type === 'applied' || type === 'acknowledged')) {
+    const phrase = INDEED_APPLIED.exec(all)?.[0]
+    title ??= indeedTitle(email.subject)
+    if (phrase && title) {
+      company ??= companyBelowTitle(body, title)
+      if (!company) return { kind: 'unknown', company: null } // a role but no employer: the user decides
+      type = 'applied'
+      reason = reasonOf('Indeed application', phrase)
+    }
+  }
+
   // From an unknown sender trust confirmations, rejections and closures, or a company writing from its own domain.
   const trusted = platform !== null || confirm || type === 'rejected' || type === 'position_closed' ||
     (company !== null && fromOwnDomain(company, email.from))
@@ -264,7 +334,7 @@ export function parseWithRules(email: Email): RulesResult {
     data: {
       event_type: type,
       company,
-      job_title: roles[0] ?? names.title ?? (platform?.kind === 'board' ? titleFromBlock(body, company) : null),
+      job_title: roles[0] ?? title ?? (platform?.kind === 'board' ? titleFromBlock(body, company) : null),
       location: null,
       work_mode: null,
       // One ID for several roles would merge them again when matching, so it is dropped then.
@@ -275,7 +345,9 @@ export function parseWithRules(email: Email): RulesResult {
       job_url: jobUrl(email.links),
       platform: source.platform,
       ats: source.ats,
-      confidence: platform ? 0.9 : 0.75,
+      // Below 0.7 the event is saved but the status is left alone (needsHold).
+      confidence: weak ? 0.6 : platform ? 0.9 : 0.75,
+      reason,
       ...(roles.length > 1 && { roles }),
     },
   }

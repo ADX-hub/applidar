@@ -91,7 +91,7 @@ test('rules: LinkedIn tracking link becomes a clean job URL', () => {
 
 const good = {
   is_job_related: true, event_type: 'offer', company: 'Hooli', job_title: 'Backend Engineer', location: null, work_mode: null,
-  requisition_id: null, recruiter_name: 'Priya', recruiter_email: 'priya@hooli.example', confidence: 0.9,
+  requisition_id: null, recruiter_name: 'Priya', recruiter_email: 'priya@hooli.example', evidence: 'pleased to offer you', confidence: 0.9,
 }
 const run = (o: unknown, e = f.directOffer) => parseAiOutput(typeof o === 'string' ? o : JSON.stringify(o), e)
 
@@ -148,7 +148,7 @@ test('AI input: links and quoted replies are removed, length is capped', () => {
 })
 
 const app = (id: string, company: string, job_title: string | null): AppRow =>
-  ({ id, company, job_title, job_url: null, requisition_id: null, applied_at: '2026-12-01T00:00:00Z' })
+  ({ id, company, job_title, job_url: null, requisition_id: null, applied_at: '2026-12-01T00:00:00Z', platform: 'x' })
 const ext = (company: string, job_title: string | null): Extraction => ({
   event_type: 'rejected', company, job_title, location: null, work_mode: null, requisition_id: null,
   recruiter_name: null, recruiter_email: null, job_url: null, platform: 'x', ats: null, confidence: 0.9,

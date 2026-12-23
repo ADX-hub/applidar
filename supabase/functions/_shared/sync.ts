@@ -23,7 +23,7 @@ export interface SyncResult {
   warning: string | null
 }
 
-interface Ai { generate(input: string): Promise<string> }
+interface Ai { label: string; generate(input: string): Promise<string> }
 interface Ctx {
   admin: Admin
   userId: string
@@ -55,7 +55,7 @@ async function loadAi(admin: Admin, userId: string): Promise<Ai | null> {
   if (!row) return null
   const provider = row.provider as ProviderName
   const key = await decrypt(row.api_key_enc, env('TOKEN_ENCRYPTION_KEY'), userId, `ai:${provider}`)
-  return { generate: (input: string) => getAdapter(provider).generate(key, row.model, input) }
+  return { label: `AI (${row.model})`, generate: (input: string) => getAdapter(provider).generate(key, row.model, input) }
 }
 
 /**
@@ -67,7 +67,7 @@ async function saveEvent(ctx: Ctx, msg: GmailMessage, email: Email, data: Extrac
   const { admin, userId } = ctx
   const eventAt = new Date(Number(msg.internalDate))
   const apps = must(await admin.from('applications')
-    .select('id, company, job_title, job_url, requisition_id, applied_at')
+    .select('id, company, job_title, job_url, requisition_id, applied_at, platform, deleted_at')
     .eq('user_id', userId).order('applied_at', { ascending: false }).limit(1000)) as AppRow[]
   const thread = must(await admin.from('application_events').select('application_id')
     .eq('user_id', userId).eq('gmail_thread_id', msg.threadId)) as { application_id: string }[]
@@ -90,7 +90,8 @@ async function saveEvent(ctx: Ctx, msg: GmailMessage, email: Email, data: Extrac
       p_rescan: ctx.rescan,
     })) as string | null
     if (id && !apps.some((a) => a.id === id)) {
-      apps.push({ id, company: one.company, job_title, job_url: one.job_url, requisition_id: one.requisition_id, applied_at: eventAt.toISOString() })
+      apps.push({ id, company: one.company, job_title, job_url: one.job_url, requisition_id: one.requisition_id,
+        applied_at: eventAt.toISOString(), platform: one.platform })
     }
   }
 }
@@ -173,7 +174,11 @@ async function processOne(ctx: Ctx, row: Row) {
     else if (!ctx.ai) await unclear(rules.company)
     else {
       const out = parseAiOutput(await ctx.ai.generate(buildInput(email, new Date(Number(msg.internalDate)))), email)
-      if (out.kind === 'match') await saved({ ...out.data, ...sourceOf(email), job_url: null }, 'ai')
+      if (out.kind === 'match') {
+        const sure = `${Math.round(out.data.confidence * 100)}% sure`
+        const reason = `${ctx.ai.label}, ${sure}${out.evidence ? `: "${out.evidence}"` : ''}`.slice(0, 200)
+        await saved({ ...out.data, ...sourceOf(email), job_url: null, reason }, 'ai')
+      }
       else if (out.kind === 'ignore') await noise()
       else await unclear(rules.company)
     }
@@ -258,6 +263,8 @@ export async function syncUser(
         await processOne(ctx, row)
       }
     }
+    // Merge exact duplicates, list possible ones, and mark applications without a reply.
+    must(await admin.rpc('maintain_applications', { p_user: userId }))
   } catch (e) {
     failed = true
     if (e instanceof ReconnectNeeded) {

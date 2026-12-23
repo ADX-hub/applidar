@@ -4,8 +4,11 @@ import { readdirSync, readFileSync } from 'node:fs'
 export const A = '00000000-0000-0000-0000-00000000000a'
 export const B = '00000000-0000-0000-0000-00000000000b'
 
-/** Runs the real migrations on an in-process Postgres with a minimal stand-in for Supabase's auth schema. */
-export async function createDb() {
+/**
+ * Runs the real migrations on an in-process Postgres with a minimal stand-in for Supabase's auth schema.
+ * With `before`, migrations from that file name on run only after `seed`, as on a live project with data.
+ */
+export async function createDb(opts: { before?: string; seed?: (db: PGlite) => Promise<void> } = {}) {
   const db = new PGlite()
   await db.exec(`
     create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
@@ -19,10 +22,12 @@ export async function createDb() {
     alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
   `)
   const dir = 'supabase/migrations'
-  for (const f of readdirSync(dir).sort()) {
-    if (!f.includes('_cron')) await db.exec(readFileSync(`${dir}/${f}`, 'utf8')) // pg_cron isn't in PGlite
-  }
+  const files = readdirSync(dir).sort().filter((f) => !f.includes('_cron')) // pg_cron isn't in PGlite
+  const later = opts.before ? files.filter((f) => f >= opts.before!) : []
+  for (const f of files.filter((f) => !later.includes(f))) await db.exec(readFileSync(`${dir}/${f}`, 'utf8'))
   await db.query('insert into auth.users values ($1, $2), ($3, $4)', [A, 'a@example.com', B, 'b@example.com'])
+  if (opts.seed) await opts.seed(db)
+  for (const f of later) await db.exec(readFileSync(`${dir}/${f}`, 'utf8'))
   return db
 }
 

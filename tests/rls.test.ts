@@ -5,7 +5,7 @@ import { A, B, as, createDb } from './db.ts'
 let db: PGlite
 let appB: string
 const TABLES = ['profiles', 'google_connections', 'oauth_states', 'ai_credentials', 'applications',
-  'application_events', 'processed_messages', 'sync_runs', 'ignore_rules']
+  'application_events', 'processed_messages', 'sync_runs', 'ignore_rules', 'platforms', 'duplicate_pairs']
 const SECRET = ['google_connections', 'oauth_states', 'ai_credentials']
 
 beforeAll(async () => {
@@ -18,8 +18,11 @@ beforeAll(async () => {
     await db.query(`insert into sync_runs (user_id, trigger) values ($1, 'manual')`, [u])
     await as(db, 'authenticated', u, `insert into applications (company) values ('Co')`)
     await as(db, 'authenticated', u, `insert into ignore_rules (sender, subject_contains) values ('news.example', 'top jobs')`)
+    await as(db, 'authenticated', u, `insert into applications (company, platform) values ('Co', 'Naukri')`)
+    await db.query(`insert into duplicate_pairs (user_id, app_a, app_b)
+      select $1::uuid, min(id::text)::uuid, max(id::text)::uuid from applications where user_id = $1`, [u])
   }
-  appB = (await db.query<{ id: string }>('select id from applications where user_id = $1', [B])).rows[0].id
+  appB = (await db.query<{ id: string }>('select id from applications where user_id = $1 limit 1', [B])).rows[0].id
 })
 
 test('every public table has RLS enabled', async () => {
@@ -66,6 +69,23 @@ test('ignore rules: values that could break a Gmail search are refused', async (
   }
 })
 
+test('round 2: platforms and duplicate pairs are guarded', async () => {
+  // Clients can't delete platforms directly (that would strand applications) or write aliases.
+  await expect(as(db, 'authenticated', A, `delete from platforms`)).rejects.toThrow(/permission denied/)
+  await expect(as(db, 'authenticated', A, `insert into platforms (name, aliases) values ('X', '{linkedin}')`)).rejects.toThrow(/permission denied/)
+  await expect(as(db, 'authenticated', A, `insert into duplicate_pairs (user_id, app_a, app_b) values ($1, $2, $2)`, [A, appB])).rejects.toThrow(/permission denied/)
+  // B's rows are out of reach of A's actions.
+  const [pB] = await db.query<{ id: string }>('select id from platforms where user_id = $1 and name = $2', [B, 'Naukri']).then((r) => r.rows)
+  await expect(as(db, 'authenticated', A, 'select rename_platform($1, $2)', [pB.id, 'Hacked'])).rejects.toThrow()
+  await expect(as(db, 'authenticated', A, 'select delete_platform($1, $2)', [pB.id, 'Other'])).rejects.toThrow()
+  const bApps = (await db.query<{ id: string }>('select id from applications where user_id = $1', [B])).rows
+  await expect(as(db, 'authenticated', A, 'select merge_applications($1, $2, $3)', [bApps[0].id, bApps[1].id, {}])).rejects.toThrow()
+  expect((await db.query('select 1 from applications where user_id = $1', [B])).rows).toHaveLength(2)
+  for (const fn of ['detect_duplicates($1)', 'mark_no_response($1)', 'maintain_applications($1)', 'merge_core($1, $1, $1, \'{}\', null)']) {
+    await expect(as(db, 'authenticated', A, `select ${fn}`, [B])).rejects.toThrow(/permission denied/)
+  }
+})
+
 test('clients cannot call the internal functions', async () => {
   await expect(as(db, 'authenticated', A, `select acquire_sync_lock($1, 60)`, [B])).rejects.toThrow(/permission denied/)
   await expect(as(db, 'authenticated', A, `select record_email_event($1,'m','t',now(),null,'{}','ai',false)`, [B])).rejects.toThrow(/permission denied/)
@@ -74,5 +94,5 @@ test('clients cannot call the internal functions', async () => {
 test('manual status change is written to the history', async () => {
   await as(db, 'authenticated', A, `update applications set status = 'interview'`)
   const rows = await as<{ event_type: string }>(db, 'authenticated', A, 'select event_type from application_events')
-  expect(rows.map((r) => r.event_type).sort()).toEqual(['applied', 'interview'])
+  expect([...new Set(rows.map((r) => r.event_type))].sort()).toEqual(['applied', 'interview'])
 })

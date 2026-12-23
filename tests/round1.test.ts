@@ -39,7 +39,7 @@ test('new statuses: shortlisted moves forward, position closed ends it', async (
 test('1.2 original email deleted, follow-up still matches from stored data only, no duplicate', async () => {
   const first = await record('m1', '2026-12-01', data({ ats: 'Lever' }))
   // The first email is now gone from Gmail. Nothing reads it again: matching uses the database only.
-  const apps = (await db.query<AppRow>('select id, company, job_title, job_url, requisition_id, applied_at::text from applications')).rows
+  const apps = (await db.query<AppRow>('select id, company, job_title, job_url, requisition_id, applied_at::text, platform from applications')).rows
   const followUp = { ...data({ event_type: 'rejected', company: 'ACME Pvt Ltd' }), location: null, work_mode: null,
     requisition_id: null, recruiter_name: null, recruiter_email: null, job_url: null } as Extraction
   const match = findApplication(apps, [], followUp, new Date('2026-12-10'))

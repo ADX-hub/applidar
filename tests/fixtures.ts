@@ -99,3 +99,27 @@ export const indeedYouApplied = mail(
 export const completeInterview = mail(
   'Globex Interviews <interviews@globex.example>', 'Next step for your Globex application',
   'Hi, please complete your video interview for the Analyst role within 3 days.')
+
+// ---- Feedback round 2 (invented companies and wording) ----
+export const quillApplied = mail(
+  'LinkedIn <jobs-noreply@linkedin.com>', 'Sam, your application was sent to Quillmark Labs',
+  'Your application was sent to Quillmark Labs\n\nLead Data Engineer-Search Tools\nQuillmark Labs · Remote\n\nApplied on December 18, 2026')
+export const quillRejected = mail(
+  'LinkedIn <jobs-noreply@linkedin.com>', 'Your application to Lead Data Engineer - Search Tools at Quillmark Labs Pvt Ltd',
+  'Your update from Quillmark Labs Pvt Ltd\n\nThank you for your interest. Unfortunately, we will not be moving forward with your application.')
+export const screening = mail(
+  'Bramble Quest Talent <careers@bramblequest.example>', 'Congratulations, you are invited to Screening',
+  'Dear candidate,\n\nCongratulations! You are invited to the screening round for AI Automation Engineer. Please pick a slot.')
+export const screeningWithTest = mail(
+  'Bramble Quest Talent <careers@bramblequest.example>', 'Screening: online test',
+  'Dear candidate,\n\nYou are invited to the screening round. Please complete the online test within 2 days.',
+  ['https://www.hackerrank.com/test/abc123'])
+export const weakReject = mail(
+  'Fernway <hello@fernway.example>', 'Update on your application',
+  'Thousands apply every week, so you compete with other candidates for Regional Support Manager roles.')
+export const indeedGetStarted = mail(
+  'Indeed <no-reply@indeed.com>', "We'll help you get started on your Junior Data Analyst application",
+  'Application submitted\n\nJunior Data Analyst\nInitech - Pune, Maharashtra\n\nNext steps: the employer will review your application.')
+export const indeedNoCompany = mail(
+  'Indeed <no-reply@indeed.com>', 'Next steps for your Cloud Support Engineer application',
+  'Here are some tips to prepare while the employer looks at it.')
