@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { addPlatform, APP_COLUMNS, check, message, STATUSES, statusLabel, type Application, type Platform } from '../lib/data'
+import { Link } from 'react-router-dom'
+import { addPlatform, APP_COLUMNS, check, formatDate, message, STATUSES, statusLabel, type Application, type Platform } from '../lib/data'
+import { findSameJob } from '../lib/merge'
 import { supabase } from '../lib/supabase'
 import PlatformSelect, { isNewPlatform } from './PlatformSelect'
 import { Alert, Button, Field, Input, Select, Textarea } from './ui'
@@ -9,14 +11,20 @@ const localDay = (iso?: string | null) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-export default function ApplicationForm({ initial, platforms, onSaved, onClose }: {
+export default function ApplicationForm({ initial, platforms, existing = [], fromEmail = false, onSaved, onClose }: {
   initial: Partial<Application>
   platforms: Platform[]
+  /** When adding: the applications already there, to warn about the same job. */
+  existing?: Application[]
+  /** Adding from an email in Needs review. */
+  fromEmail?: boolean
   onSaved: (app: Application) => Promise<void> | void
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [platform, setPlatform] = useState(initial.platform ?? 'Other')
+  const [same, setSame] = useState<Application[]>([])
+  const addAnyway = useRef(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -36,6 +44,10 @@ export default function ApplicationForm({ initial, platforms, onSaved, onClose }
       recruiter_name: get('recruiter_name'), recruiter_email: get('recruiter_email'),
       next_action_date: get('next_action_date'), notes: get('notes'), needs_review: false,
     }
+    const matches = initial.id || addAnyway.current ? [] : findSameJob(existing, values.company ?? '', values.job_title)
+    addAnyway.current = false
+    setSame(matches)
+    if (matches.length) return
     setBusy(true)
     setError('')
     try {
@@ -53,7 +65,7 @@ export default function ApplicationForm({ initial, platforms, onSaved, onClose }
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="form-title"
       className="w-full max-w-2xl rounded-lg border border-line bg-surface p-5 text-ink">
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} onChange={() => { setSame([]); addAnyway.current = false }} className="space-y-4">
         <h2 id="form-title" className="text-lg font-semibold">{initial.id ? 'Edit application' : 'Add application'}</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Company *"><Input name="company" required maxLength={200} defaultValue={initial.company ?? ''} /></Field>
@@ -82,6 +94,24 @@ export default function ApplicationForm({ initial, platforms, onSaved, onClose }
         </div>
         <Field label="Notes"><Textarea name="notes" rows={3} maxLength={10000} defaultValue={initial.notes ?? ''} /></Field>
         {error && <Alert>{error}</Alert>}
+        {same.length > 0 && (
+          <Alert tone="warn">
+            <p className="font-medium">You already have {same.length === 1 ? 'an application' : `${same.length} applications`} for this job:</p>
+            <ul className="my-2 space-y-1">
+              {same.map((a) => (
+                <li key={a.id} className="flex flex-wrap items-center gap-2">
+                  <span>{a.company} · {a.job_title ?? 'Unknown title'} · {a.platform} · {statusLabel(a.status)} · applied {formatDate(a.applied_at)}</span>
+                  <Link to={`/applications/${a.id}`} className="font-medium underline">Open this one</Link>
+                </li>
+              ))}
+            </ul>
+            <p className="mb-2">
+              {fromEmail && 'To add this email to it, cancel and use "Attach to existing". '}
+              If you add it anyway, it is merged into the existing one when the platform matches too, or listed under Possible duplicates.
+            </p>
+            <Button variant="outline" onClick={(e) => { addAnyway.current = true; e.currentTarget.form?.requestSubmit() }}>Add anyway</Button>
+          </Alert>
+        )}
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={() => dialog.current?.close()}>Cancel</Button>
           <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>

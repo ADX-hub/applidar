@@ -20,7 +20,7 @@ export const normCompany = (s: string) =>
     .replace(/\s+/g, ' ').trim() || base(s)
 
 /** "Vardeco" and "VARDECO Consulting Services" are the same employer: one name starts the other, word by word. */
-function sameCompanyName(a: string, b: string) {
+export function sameCompanyName(a: string, b: string) {
   const [x, y] = [normCompany(a), normCompany(b)].sort((p, q) => p.length - q.length)
   return x === y || (x.length >= 3 && y.startsWith(`${x} `))
 }

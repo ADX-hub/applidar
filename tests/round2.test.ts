@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from 'vitest'
 import { needsHold, type Email, type Extraction } from '../supabase/functions/_shared/extraction.ts'
 import { findApplication, normCompany, base, type AppRow } from '../supabase/functions/_shared/match.ts'
 import { parseWithRules } from '../supabase/functions/_shared/rules.ts'
-import { mergeDefaults, mergedStatus } from '../src/lib/merge.ts'
+import { findSameJob, mergeDefaults, mergedStatus } from '../src/lib/merge.ts'
 import { A, as, createDb } from './db.ts'
 import * as f from './fixtures.ts'
 
@@ -204,6 +204,14 @@ test('live data: statuses set by hand before round 2 are marked as such, also af
     { company: 'Merged', status: 'rejected', status_manual: true },
     { company: 'Untouched', status: 'applied', status_manual: false },
   ])
+})
+
+test('adding by hand: the same company and job title is found however it is typed', () => {
+  const list = [{ company: 'Quillmark Labs Pvt Ltd', job_title: 'AI Engineer - Agents' }, { company: 'Globex', job_title: null }]
+  expect(findSameJob(list, 'quillmark labs', 'AI Engineer-Agents')).toEqual([list[0]])
+  expect(findSameJob(list, 'Quillmark Labs', 'Data Analyst')).toEqual([])
+  expect(findSameJob(list, 'Initech', 'AI Engineer - Agents')).toEqual([])
+  expect(findSameJob(list, 'Globex', null)).toEqual([list[1]])
 })
 
 describe('merging carries over everything the user entered on the removed row', () => {

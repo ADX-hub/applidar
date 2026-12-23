@@ -126,7 +126,7 @@ export default function Dashboard({ tab }: { tab: Tab }) {
           </Card>
         </>
       )}
-      {form && <ApplicationForm initial={form.initial} platforms={platforms} onSaved={saved} onClose={() => setForm(null)} />}
+      {form && <ApplicationForm initial={form.initial} platforms={platforms} existing={apps} fromEmail={!!form.from} onSaved={saved} onClose={() => setForm(null)} />}
       {attach && <AttachDialog email={attach} apps={apps} onDone={load} onClose={() => setAttach(null)} />}
       {ignore && <IgnoreDialog email={ignore} onDone={load} onClose={() => setIgnore(null)} />}
     </div>
