@@ -24,7 +24,9 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - `20261223000004_keep_both.sql` pushed. Checked live: `keep_both` has an empty `search_path`, and only signed-in users can execute it (not anon or public).
 - Rest of the round 2 UI checked in demo mode by screenshot only; merge dialog and bulk actions not clicked through.
 
-2026-12-23: feedback round 3 (`docs/feedback-round-3.md`, kept out of git) built, 174 tests pass. **Not deployed yet: migrations `20261224000001` and `20261224000002` wait for the user's OK, then push them and redeploy the functions.** Until then this frontend can't load the dashboard from the live project.
+2026-12-23: feedback round 3 (`docs/feedback-round-3.md`, kept out of git) built, 174 tests pass, and deployed: migrations `20261224000001` and `20261224000002` pushed, 4 functions redeployed.
+- Checked live: existing rows identical before and after the push (count and hash per table); `ai_suggestions` has RLS, one policy (own rows, select only), no anon access; only signed-in users can execute `resolve_suggestions` and `ai_check_size`, the other new functions are server only; functions return 401 without a login and 403 for another origin. That one user can't read, accept or reject another's suggestions is covered by `tests/rls.test.ts`.
+- Next [user]: add an AI key in Settings and try each mode for real.
 - Providers: Groq, OpenRouter and Mistral added (one shared adapter). Facts, sources, limits and default models are in `_shared/providers.ts`; update `CHECKED` there after re-checking them. Mistral is under Paid: its free mode no longer includes API use.
 - Limits: a per-minute limit is waited out; a daily one pauses AI, leaves the emails queued, and the rest of the sync goes on.
 - AI modes (`profiles.ai_mode`): unclear (default), fill (`ai_fill`), check (`ai_suggest`, `ai_suggestions`, `resolve_suggestions`). Queue: `processed_messages.ai_task`, continued by every sync.
