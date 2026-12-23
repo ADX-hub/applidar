@@ -1,17 +1,13 @@
 import { supabase } from './supabase'
 
-export const STATUSES = ['applied', 'shortlisted', 'assessment', 'interview', 'offer', 'rejected', 'position_closed', 'withdrawn'] as const
+export const STATUSES = ['applied', 'shortlisted', 'assessment', 'interview', 'offer', 'rejected', 'position_closed', 'withdrawn', 'no_response'] as const
 export type Status = (typeof STATUSES)[number]
 export const STATUS_LABEL: Record<string, string> = {
   applied: 'Applied', acknowledged: 'Acknowledged', shortlisted: 'Shortlisted / Next round', assessment: 'Assessment pending',
   interview: 'Interview scheduled', offer: 'Offer', rejected: 'Rejected', position_closed: 'Position closed',
-  withdrawn: 'Withdrawn', note: 'Note',
+  withdrawn: 'Withdrawn', no_response: 'No response (30+ days)', note: 'Note',
 }
 export const statusLabel = (s: string) => STATUS_LABEL[s] ?? s
-export const PLATFORMS = [
-  'LinkedIn', 'Naukri', 'Indeed', 'Wellfound', 'Instahyre', 'Foundit', 'HiRist', 'iimjobs', 'TavoLingo',
-  'Company website', 'Referral', 'Other',
-]
 
 export interface Application {
   id: string
@@ -33,6 +29,10 @@ export interface Application {
   notes: string | null
   needs_review: boolean
   user_edited: string[]
+  starred: boolean
+  status_manual: boolean
+  /** Set while in Recently deleted. */
+  deleted_at: string | null
 }
 export interface AppEvent {
   id: string
@@ -42,7 +42,12 @@ export interface AppEvent {
   source: 'manual' | 'rules' | 'ai'
   gmail_message_id: string | null
   rfc822_message_id: string | null
+  /** "Why?" for automatic status changes. */
+  reason: string | null
 }
+export const EVENT_COLUMNS = 'id, application_id, event_type, event_at, details, source, gmail_message_id, rfc822_message_id, reason'
+export interface Platform { id: string; name: string; hidden: boolean; is_new: boolean }
+export interface DuplicatePair { app_a: string; app_b: string; status: 'open' | 'kept_both'; reason: string | null; created_at: string }
 export interface ReviewMessage {
   gmail_message_id: string
   gmail_thread_id: string | null
@@ -57,18 +62,20 @@ export interface Integrations {
 }
 
 export const APP_COLUMNS =
-  'id, company, job_title, location, work_mode, platform, ats, applied_at, status, status_at, job_url, requisition_id, recruiter_name, recruiter_email, next_action_date, notes, needs_review, user_edited'
+  'id, company, job_title, location, work_mode, platform, ats, applied_at, status, status_at, job_url, requisition_id, recruiter_name, recruiter_email, next_action_date, notes, needs_review, user_edited, starred, status_manual, deleted_at'
 
 export function check<T>(r: { data: T; error: unknown }): T {
   if (r.error) throw new Error('Could not load or save your data. Please try again.')
   return r.data
 }
 
-export async function loadApplications() {
+/** Live applications, or with `deleted` those in Recently deleted. */
+export async function loadApplications(deleted = false) {
   const all: Application[] = []
   // The API returns at most 1000 rows per request.
   for (;;) {
-    const page = check(await supabase.from('applications').select(APP_COLUMNS)
+    const q = supabase.from('applications').select(APP_COLUMNS)
+    const page = check(await (deleted ? q.not('deleted_at', 'is', null) : q.is('deleted_at', null))
       .order('applied_at', { ascending: false }).order('id').range(all.length, all.length + 999)) as Application[]
     all.push(...page)
     if (page.length < 1000) return all
@@ -97,9 +104,51 @@ export const loadReview = async () =>
 
 export const loadIntegrations = async () => check(await supabase.rpc('my_integrations')) as Integrations
 
-export const setMessageResult = async (id: string, result: 'ignored' | 'job_related') => {
+export const setMessageResult = async (id: string, result: 'ignored' | 'job_related' | 'deleted_by_user') => {
   check(await supabase.from('processed_messages').update({ result }).eq('gmail_message_id', id))
 }
+
+export const loadPlatforms = async () =>
+  check(await supabase.from('platforms').select('id, name, hidden, is_new').order('name')) as Platform[]
+
+/** Adds a platform the user typed under "Other: ___". Already there (any case) is fine. */
+export async function addPlatform(name: string) {
+  const { error } = await supabase.from('platforms').insert({ name })
+  if (error && (error as { code?: string }).code !== '23505') throw new Error('Could not save the platform. Please try again.')
+}
+
+export const loadDuplicates = async () =>
+  check(await supabase.from('duplicate_pairs').select('app_a, app_b, status, reason, created_at')
+    .eq('status', 'open').order('created_at')) as DuplicatePair[]
+
+export async function loadEvents(appIds: string[]) {
+  const all: (AppEvent & { application_id: string })[] = []
+  for (let i = 0; i < appIds.length; i += 100) {
+    all.push(...check(await supabase.from('application_events').select(EVENT_COLUMNS)
+      .in('application_id', appIds.slice(i, i + 100)).order('event_at', { ascending: false })) as (AppEvent & { application_id: string })[])
+  }
+  return all
+}
+
+/** One update for many rows, in chunks so the request URL stays short. */
+export async function updateApplications(ids: string[], values: Partial<Application>) {
+  for (let i = 0; i < ids.length; i += 100) {
+    check(await supabase.from('applications').update(values).in('id', ids.slice(i, i + 100)))
+  }
+}
+export async function updateMessages(ids: string[], result: 'ignored' | 'deleted_by_user') {
+  for (let i = 0; i < ids.length; i += 100) {
+    check(await supabase.from('processed_messages').update({ result }).in('gmail_message_id', ids.slice(i, i + 100)))
+  }
+}
+
+/** Moves applications to Recently deleted. Their emails are never imported again; restore within 30 days. */
+export const trashApplications = (ids: string[]) => updateApplications(ids, { deleted_at: new Date().toISOString() })
+export const restoreApplications = (ids: string[]) => updateApplications(ids, { deleted_at: null })
+
+/** Starred first, then newest first: the default order, which row numbers follow. */
+export const byDefaultOrder = (a: Application, b: Application) =>
+  Number(b.starred) - Number(a.starred) || b.applied_at.localeCompare(a.applied_at) || a.id.localeCompare(b.id)
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 export const formatDate = (iso: string | null) =>

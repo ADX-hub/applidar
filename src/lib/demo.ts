@@ -36,7 +36,19 @@ const SAMPLE: [string, string, string, string, number, number, string | null, st
   ['Elm Street Media', 'Web Developer', 'Indeed', 'interview', 14, 6, 'Remote', 'remote'],
   ['Granite Robotics', 'Embedded Software Engineer', 'LinkedIn', 'applied', 1, 1, 'Bengaluru', 'onsite'],
   ['Willow Payments', 'SDE 1', 'Naukri', 'rejected', 31, 22, 'Gurugram', 'hybrid'],
+  ['Brightpath Logistics', 'Operations Analyst', 'LinkedIn', 'rejected', 16, 9, 'Pune', 'onsite'],
+  ['Brightpath Logistics', 'Operations Analyst', 'Company website', 'shortlisted', 7, 3, 'Pune', 'onsite'],
+  ['Fernway Labs', 'Support Engineer', 'Naukri', 'no_response', 44, 14, 'Remote', 'remote'],
+  ['Glasswing Media', 'Content Engineer', 'Indeed', 'applied', 10, 10, 'Mumbai', 'hybrid'],
 ]
+const DEFAULT_PLATFORMS = ['LinkedIn', 'Naukri', 'Indeed', 'HiRist', 'Wellfound', 'Instahyre', 'Foundit', 'Company website',
+  'TavoLingo', 'Referral', 'Other']
+const REASON: Record<string, string> = {
+  acknowledged: 'Rule "application confirmation": "Thank you for applying"', applied: 'Rule "application confirmation": "application was sent"',
+  rejected: 'Rule "rejection": "not moving forward"', interview: 'Rule "interview invitation": "invite you to an interview"',
+  assessment: 'Rule "assessment": "complete the online test"', shortlisted: 'Rule "screening / next round": "invited to the screening round"',
+  position_closed: 'Rule "position closed": "position has been filled"', no_response: 'No reply for 30 days',
+}
 
 function seed() {
   const applications: Row[] = []
@@ -51,6 +63,7 @@ function seed() {
     const manual = platform === 'Referral'
     applications.push({
       id: appId, company, job_title, platform, ats, status, location, work_mode,
+      starred: status === 'interview' || status === 'offer', status_manual: status === 'offer' || status === 'withdrawn', deleted_at: null,
       user_edited: manual ? ['company', 'job_title', 'platform', 'applied_at'] : [],
       applied_at: ago(applied), status_at: ago(changed, 15), job_url: null, requisition_id: null,
       recruiter_name: null, recruiter_email: null, notes: null, needs_review: false,
@@ -58,24 +71,35 @@ function seed() {
     })
     const none = { gmail_message_id: null, rfc822_message_id: null }
     application_events.push({ id: id(), application_id: appId, event_type: manual ? 'applied' : 'acknowledged', event_at: ago(applied),
-      details: manual ? 'Added manually' : null, source: manual ? 'manual' : 'rules', ...(manual ? none : email()) })
+      details: manual ? 'Added manually' : null, source: manual ? 'manual' : 'rules', reason: manual ? null : REASON.acknowledged,
+      ...(manual ? none : email()) })
     if (status !== 'applied') {
       const byHand = status === 'offer' || status === 'withdrawn'
+      const auto = status === 'no_response'
       application_events.push({ id: id(), application_id: appId, event_type: status, event_at: ago(changed, 15),
-        details: byHand ? 'Status changed manually' : null, source: byHand ? 'manual' : 'rules', ...(byHand ? none : email()) })
+        details: byHand ? 'Status changed manually' : null, source: byHand ? 'manual' : 'rules', reason: byHand ? null : REASON[status] ?? null,
+        ...(byHand || auto ? none : email()) })
     }
   }
   // One unclear result, so the review list has something in it.
   applications[3].needs_review = true
+  // One application in Recently deleted.
+  applications[19].deleted_at = ago(4)
+  const byCompany = (c: string) => applications.filter((a) => a.company === c).map((a) => a.id as string).sort()
+  const [pa, pb] = byCompany('Brightpath Logistics')
+  const platforms: Row[] = [...DEFAULT_PLATFORMS, 'iimjobs'].map((name) => ({ id: id(), name, hidden: false, is_new: name === 'iimjobs', aliases: [] }))
   return {
     applications,
     application_events,
+    platforms,
+    duplicate_pairs: [{ app_a: pa, app_b: pb, status: 'open', created_at: ago(3),
+      reason: 'Same company and job title, applied through LinkedIn and Company website' }] as Row[],
     processed_messages: [
       { gmail_message_id: 'demo-msg-1', gmail_thread_id: null, sender_domain: 'careers.example.com', company_guess: 'Fernbrook Energy', received_at: ago(1), result: 'needs_review', rfc822_message_id: null },
       { gmail_message_id: 'demo-msg-2', gmail_thread_id: null, sender_domain: 'mail.example.org', company_guess: null, received_at: ago(3), result: 'needs_review', rfc822_message_id: null },
     ] as Row[],
     ignore_rules: [] as Row[],
-    profiles: [{ user_id: 'demo-user', initial_sync_days: 90 }] as Row[],
+    profiles: [{ user_id: 'demo-user', initial_sync_days: 90, auto_merge: true, no_response_days: 30 }] as Row[],
   }
 }
 
@@ -90,7 +114,7 @@ class Query implements PromiseLike<Result> {
   private op: 'select' | 'insert' | 'update' | 'delete' = 'select'
   private values: Row = {}
 
-  constructor(private rows: Row[]) {}
+  constructor(private rows: Row[], private unique?: (a: Row, b: Row) => boolean) {}
 
   select(_columns?: string, opts?: { count?: 'exact'; head?: boolean }) {
     this.counted = opts?.count === 'exact'
@@ -103,6 +127,7 @@ class Query implements PromiseLike<Result> {
   eq(column: string, value: unknown) { this.filters.push((r) => r[column] === value); return this }
   in(column: string, values: unknown[]) { this.filters.push((r) => values.includes(r[column])); return this }
   not(column: string, _op: 'is', _value: null) { this.filters.push((r) => r[column] != null); return this }
+  is(column: string, _value: null) { this.filters.push((r) => r[column] == null); return this }
   order(column: string, opts?: { ascending?: boolean }) { this.sorts.push([column, opts?.ascending ?? true]); return this }
   range(from: number, to: number) { this.from = from; this.to = to; return this }
   limit(n: number) { this.to = this.from + n - 1; return this }
@@ -114,7 +139,9 @@ class Query implements PromiseLike<Result> {
     const match = (r: Row) => this.filters.every((f) => f(r))
     let out: Row[]
     if (this.op === 'insert') {
-      const row: Row = { id: id(), needs_review: false, status_at: now, user_edited: [], ats: null, ...this.values }
+      if (this.unique && this.rows.some((r) => this.unique!(r, this.values))) return { data: null, error: { message: 'duplicate', code: '23505' } as never }
+      const row: Row = this.values.name !== undefined ? { id: id(), hidden: false, is_new: false, aliases: [], ...this.values }
+        : { id: id(), needs_review: false, status_at: now, user_edited: [], ats: null, starred: false, status_manual: false, deleted_at: null, reason: null, ...this.values }
       if (!('event_at' in row) && 'event_type' in row) row.event_at = now
       if ('event_type' in row) row.source ??= 'manual'
       this.rows.push(row)
@@ -122,7 +149,7 @@ class Query implements PromiseLike<Result> {
     } else if (this.op === 'update') {
       out = this.rows.filter(match)
       for (const r of out) {
-        if (this.values.status && this.values.status !== r.status) r.status_at = now
+        if (this.values.status && this.values.status !== r.status) Object.assign(r, { status_at: now, status_manual: true })
         Object.assign(r, this.values)
       }
     } else if (this.op === 'delete') {
@@ -163,9 +190,44 @@ export function createDemoClient(onSignOut: () => void = () => {}) {
   const unavailable = (msg = 'Not available in demo mode.') =>
     ({ data: null, error: new FunctionsHttpError(new Response(JSON.stringify({ error: msg }), { status: 400 })) })
 
+  const sameName = (a: Row, b: Row) => String(a.name).toLowerCase() === String(b.name).toLowerCase()
+  const ok = (data: unknown = null) => ({ data, error: null })
+  const fail = (msg: string) => ({ data: null, error: { message: msg } })
+  const rpcs: Record<string, (args: Record<string, unknown>) => Result> = {
+    my_integrations: () => ok(structuredClone(integrations)),
+    check_duplicates: () => ok(0),
+    merge_applications: ({ p_keep, p_drop, p_fields }) => {
+      const keep = db.applications.find((a) => a.id === p_keep)
+      const drop = db.applications.find((a) => a.id === p_drop)
+      if (!keep || !drop) return fail('not found')
+      for (const e of db.application_events) if (e.application_id === p_drop) e.application_id = p_keep
+      const fields = p_fields as Row
+      Object.assign(keep, { ...fields, job_title: fields.job_title || null, starred: keep.starred || drop.starred })
+      db.application_events.push({ id: id(), application_id: p_keep, event_type: 'note', event_at: new Date().toISOString(), source: 'manual',
+        details: `Merged by you with ${drop.company} · ${drop.job_title ?? ''} (${drop.platform})`, reason: null, gmail_message_id: null, rfc822_message_id: null })
+      db.applications.splice(db.applications.indexOf(drop), 1)
+      db.duplicate_pairs = db.duplicate_pairs.filter((p) => p.app_a !== p_drop && p.app_b !== p_drop)
+      return ok(p_keep)
+    },
+    rename_platform: ({ p_id, p_name }) => {
+      const p = db.platforms.find((x) => x.id === p_id)
+      if (!p) return fail('not found')
+      for (const a of db.applications) if (a.platform === p.name) a.platform = p_name
+      Object.assign(p, { name: p_name, is_new: false })
+      return ok()
+    },
+    delete_platform: ({ p_id, p_move_to }) => {
+      const p = db.platforms.find((x) => x.id === p_id)
+      if (!p || p.name === 'Other') return fail('not allowed')
+      for (const a of db.applications) if (a.platform === p.name) a.platform = p_move_to
+      db.platforms.splice(db.platforms.indexOf(p), 1)
+      return ok()
+    },
+  }
+
   return {
-    from: (table: keyof typeof db) => new Query(db[table]),
-    rpc: async (name: string) => (name === 'my_integrations' ? { data: structuredClone(integrations), error: null } : { data: null, error: { message: 'unknown' } }),
+    from: (table: keyof typeof db) => new Query(db[table], table === 'platforms' ? sameName : undefined),
+    rpc: async (name: string, args: Record<string, unknown> = {}) => rpcs[name]?.(args) ?? fail('unknown'),
     functions: {
       async invoke(name: string, { body }: { body: { action?: string; provider?: string } }) {
         if (name === 'sync') {

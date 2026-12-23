@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { APP_COLUMNS, check, message, PLATFORMS, STATUSES, statusLabel, type Application } from '../lib/data'
+import { addPlatform, APP_COLUMNS, check, message, STATUSES, statusLabel, type Application, type Platform } from '../lib/data'
 import { supabase } from '../lib/supabase'
+import PlatformSelect, { isNewPlatform } from './PlatformSelect'
 import { Alert, Button, Field, Input, Select, Textarea } from './ui'
 
 const localDay = (iso?: string | null) => {
@@ -8,12 +9,14 @@ const localDay = (iso?: string | null) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-export default function ApplicationForm({ initial, onSaved, onClose }: {
+export default function ApplicationForm({ initial, platforms, onSaved, onClose }: {
   initial: Partial<Application>
+  platforms: Platform[]
   onSaved: (app: Application) => Promise<void> | void
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [platform, setPlatform] = useState(initial.platform ?? 'Other')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -26,7 +29,7 @@ export default function ApplicationForm({ initial, onSaved, onClose }: {
     if (url && !/^https?:\/\//i.test(url)) return setError('The job link must start with http:// or https://')
     const day = get('applied_at')!
     const values = {
-      company: get('company'), job_title: get('job_title'), platform: get('platform'), status: get('status'),
+      company: get('company'), job_title: get('job_title'), platform: platform.trim() || 'Other', status: get('status'),
       // Keep the exact original time unless the day was changed.
       applied_at: initial.applied_at && day === localDay(initial.applied_at) ? initial.applied_at : new Date(`${day}T12:00:00`).toISOString(),
       location: get('location'), work_mode: get('work_mode'), job_url: url, requisition_id: get('requisition_id'),
@@ -36,6 +39,7 @@ export default function ApplicationForm({ initial, onSaved, onClose }: {
     setBusy(true)
     setError('')
     try {
+      if (isNewPlatform(platforms, values.platform)) await addPlatform(values.platform)
       const table = supabase.from('applications')
       const query = initial.id ? table.update(values).eq('id', initial.id) : table.insert(values)
       await onSaved(check(await query.select(APP_COLUMNS).single()) as Application)
@@ -46,7 +50,6 @@ export default function ApplicationForm({ initial, onSaved, onClose }: {
     }
   }
 
-  const platforms = initial.platform && !PLATFORMS.includes(initial.platform) ? [initial.platform, ...PLATFORMS] : PLATFORMS
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="form-title"
       className="w-full max-w-2xl rounded-lg border border-line bg-surface p-5 text-ink">
@@ -56,7 +59,7 @@ export default function ApplicationForm({ initial, onSaved, onClose }: {
           <Field label="Company *"><Input name="company" required maxLength={200} defaultValue={initial.company ?? ''} /></Field>
           <Field label="Job title"><Input name="job_title" maxLength={300} defaultValue={initial.job_title ?? ''} /></Field>
           <Field label="Applied through">
-            <Select name="platform" defaultValue={initial.platform ?? 'Other'}>{platforms.map((p) => <option key={p}>{p}</option>)}</Select>
+            <PlatformSelect platforms={platforms} value={platform} onChange={setPlatform} />
           </Field>
           <Field label="Status">
             <Select name="status" defaultValue={initial.status ?? 'applied'}>

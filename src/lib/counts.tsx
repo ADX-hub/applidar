@@ -1,22 +1,28 @@
 import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { supabase } from './supabase'
 
-interface Counts { applications: number | null; review: number | null; refresh: () => Promise<void> }
-const CountsContext = createContext<Counts>({ applications: null, review: null, refresh: async () => {} })
+interface Values { applications: number | null; review: number | null; duplicates: number | null; starred: number | null }
+interface Counts extends Values { refresh: () => Promise<void> }
+const EMPTY: Values = { applications: null, review: null, duplicates: null, starred: null }
+const CountsContext = createContext<Counts>({ ...EMPTY, refresh: async () => {} })
 export const useCounts = () => use(CountsContext)
 
 /** Counts shown in the navigation and on the dashboard tabs. Pages call refresh() after a change. */
 export function CountsProvider({ children }: { children: ReactNode }) {
-  const [counts, setCounts] = useState<{ applications: number | null; review: number | null }>({ applications: null, review: null })
+  const [counts, setCounts] = useState<Values>(EMPTY)
   const refresh = useCallback(async () => {
     const head = { count: 'exact' as const, head: true }
-    const [apps, flagged, emails] = await Promise.all([
-      supabase.from('applications').select('id', head),
-      supabase.from('applications').select('id', head).eq('needs_review', true),
+    const live = () => supabase.from('applications').select('id', head).is('deleted_at', null)
+    const results = await Promise.all([
+      live(),
+      live().eq('needs_review', true),
       supabase.from('processed_messages').select('gmail_message_id', head).eq('result', 'needs_review'),
+      supabase.from('duplicate_pairs').select('app_a', head).eq('status', 'open'),
+      live().eq('starred', true),
     ])
-    if (apps.error || flagged.error || emails.error) return // the page itself shows load errors
-    setCounts({ applications: apps.count ?? 0, review: (flagged.count ?? 0) + Math.min(emails.count ?? 0, 200) })
+    if (results.some((r) => r.error)) return // the page itself shows load errors
+    const [apps, flagged, emails, duplicates, starred] = results.map((r) => r.count ?? 0)
+    setCounts({ applications: apps, review: flagged + Math.min(emails, 200), duplicates, starred })
   }, [])
   useEffect(() => { void refresh() }, [refresh])
   return <CountsContext value={{ ...counts, refresh }}>{children}</CountsContext>

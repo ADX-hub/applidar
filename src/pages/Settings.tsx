@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { PlatformsCard, RecentlyDeletedCard, TrackingCard } from '../components/SettingsSections'
 import { Alert, Button, Card, Field, Input, Select } from '../components/ui'
 import { check, loadIntegrations, message, type Integrations } from '../lib/data'
 import { connectGmail } from '../lib/google'
@@ -151,6 +152,10 @@ export default function Settings() {
           </form>
         </div>
       </Card>
+
+      <TrackingCard />
+      <PlatformsCard />
+      <RecentlyDeletedCard />
     </div>
   )
 }

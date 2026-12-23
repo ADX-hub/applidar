@@ -12,11 +12,12 @@ import Settings from './pages/Settings'
 const nav = ({ isActive }: { isActive: boolean }) => (isActive ? 'font-semibold' : 'text-muted hover:text-ink')
 
 function Nav() {
-  const { applications, review } = useCounts()
+  const { applications, review, duplicates } = useCounts()
   return (
-    <nav className="flex gap-4">
+    <nav className="flex flex-wrap gap-x-4 gap-y-1">
       <NavLink to="/" end className={nav}>{withCount('Applications', applications)}</NavLink>
       <NavLink to="/review" className={nav}>{withCount('Needs review', review)}</NavLink>
+      <NavLink to="/duplicates" className={nav}>{withCount('Possible duplicates', duplicates)}</NavLink>
       <NavLink to="/settings" className={nav}>Settings</NavLink>
     </nav>
   )
@@ -46,6 +47,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Dashboard tab="applications" />} />
             <Route path="/review" element={<Dashboard tab="review" />} />
+            <Route path="/duplicates" element={<Dashboard tab="duplicates" />} />
             <Route path="/applications/:id" element={<ApplicationDetail />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/oauth/google" element={<GoogleCallback />} />
