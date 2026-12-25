@@ -1,4 +1,5 @@
 import type { Email, EventType, Extraction } from './extraction.ts'
+import { sameCompanyName } from './match.ts'
 
 // Pattern parsers for templated job emails. They never claim an offer: that always goes to AI or the user.
 // An email counts only if it confirms an application or updates one. Alerts, recommendations,
@@ -27,7 +28,7 @@ const PLATFORMS: [RegExp, string, 'board' | 'ats'][] = [
 // Hiring platforms that run their careers page on someone else's tracking system.
 const SITES: [RegExp, string][] = [[/tavolingo|tavo ?data/i, 'TavoLingo']]
 // Senders that only ever send content or marketing, never an application update.
-const NOISE_SENDERS = /(^|\.)(ambitionbox\.com|topresume\.com)$/
+const NOISE_SENDERS = /(^|\.)(ambitionbox\.com|topresume\.com|codingninjas\.com)$/
 
 export function parseSender(from: string) {
   const address = (/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from).trim().toLowerCase()
@@ -57,7 +58,9 @@ const NOISE =
   /job alerts?\b|jobs? (you may|for you|matching|based on|similar)|recommended (jobs?|for you)|new jobs?\b|\d+\+? (new )?(jobs?|openings)|\bis hiring\b|\bare hiring\b|newsletter|digest|verify your|verification code|\botp\b|password|people you may know|(viewed|views of|viewing|checking) your profile|profile (views?|strength|update|was viewed|has been viewed)|wants to connect|webinar|invit(ed|ation|es you) to apply|apply to these|jobs? (to apply|you can apply)|top jobs|pick (your )?jobs|(hand-?)?picked (jobs|for you)|curated jobs|interview (questions|tips|experiences?)|salary (insights|report)/i
 // "You applied to 4 jobs", "Applications sent": one summary for many jobs, never imported.
 const SUMMARY =
-  /\b(applied (to|for) \d+ (jobs|positions|roles|companies)|\d+ (applications|jobs) (were |have been )?(sent|submitted|applied)|applications sent\b|application (summary|report)\b)/i
+  /\b(applied (to|for) \d+ (jobs?|positions?|roles?|companies|company)\b|\d+ (applications|jobs) (were |have been )?(sent|submitted|applied)|applications sent\b|application (summary|report)\b)/i
+// "Don't forget to complete your application": it was started, or only suggested, but never sent.
+const UNFINISHED = /\b(complete|finish|continue|resume|submit) your (job )?application\b/i
 // Walk-ins and hiring drives the user may never have applied to: kept only if they continue a known thread.
 const WALK_IN = /walk-?\s?in|hiring drive|recruitment drive|mega drive|virtual drive|campus drive/i
 
@@ -68,8 +71,13 @@ const ACK =
 // Clear rejections. The weak ones below can appear in other mail ("you compete with other candidates"), so
 // on their own they put the email in Needs review instead of changing the status.
 const REJECT =
-  /\bnot (be )?(moving|proceeding|progressing|move|proceed|progress) (forward|ahead|further|with)|decided (not to (move|proceed|progress|pursue|continue)|to (move|go|proceed) (forward|ahead) with (other|another))|not been (selected|shortlisted|successful)|(was|were) not (selected|shortlisted|successful)|no longer (under|in|being) consider|regret to inform|unable to (offer you|move forward|progress)/i
+  /\bnot (be )?(moving|proceeding|progressing|move|proceed|progress) (forward|ahead|further|with)|decided (not to (move|proceed|progress|pursue|continue)|to (move|go|proceed) (forward|ahead) with (other|another))|not been (selected|shortlisted|successful)|(was|were) not (selected|shortlisted|successful)|no longer (under|in|being) consider|regret to inform|unable to (offer you|move forward|progress)|\b(do|does|did)( not|n['’]t) (\w+ )?(match|meet|fit|align with)\b[^.\n]{0,60}\b(requirements?|criteria|needs|qualifications|role|position|looking for)\b|\bnot (a|the right|the best|a good|a close) (match|fit) for\b/i
 const REJECT_WEAK = /with (other|another) (candidate|applicant)s?|decided not to/i
+/** Safety net for refusals worded in a new way: "unfortunately" with a "not". Never about replies or feedback. */
+const refusalHint = (text: string) => text.split(/(?<=[.!?])\s+|\n{2,}/).find((s) =>
+  /\bunfortunately\b|\bsorry to (say|inform|tell)\b/i.test(s) && /\b(not|no longer|unable|cannot|another|other)\b|n['’]t\b/i.test(s)
+  && /\b(application|profile|experience|background|skills|candidature|role|position|you)\b/i.test(s)
+  && !/\b(reply|replies|respond|response|feedback|contact|everyone|mailbox|if)\b/i.test(s))?.match(/\b(unfortunately|sorry to \w+)\b.*/is)?.[0] ?? null
 // The employer filled or removed the job, or let the application expire: not a rejection of the user.
 const CLOSED =
   /position (has been |was |is )?(already )?(filled|closed)|(job|position|posting|role|opening|requisition|vacancy) (you applied (to|for) )?(is |has been |was )?(now )?(no longer (available|open|active)|filled|closed|cancelled|canceled|withdrawn|removed|put on hold)|(recruiter|employer|company|hiring team) (has )?(removed|closed|withdrawn) (this|the) (job|position|posting|opening)|no longer accepting applications|your applications?(?: (?:to|for|at|with) (?:(?!\bnot\b|\blink\b|\bsession\b)[^\n]){1,120}?)? (?:(?:has|have|is|was) )?(?:now |already )?expired\b/i
@@ -83,7 +91,7 @@ const TEST_LINK = /^https:\/\/([\w-]+\.)*(hackerrank|codility|hackerearth|mettl|
 const SCREENING =
   /\b(invit\w*|selected|shortlisted|moved|progress\w*|advanc\w*|congratulations)\b[^.\n]{0,60}\bscreening\b|\bscreening (call|round|stage|step|interview)\b/i
 const SHORTLIST =
-  /\bshortlisted\b|moved (you |your (profile|application) )?(forward |ahead )?to the next (round|stage|step)|(selected|chosen|cleared|qualified) for the next (round|stage|step)|\bnext round\b/i
+  /\bshortlisted\b|moved (you |your (profile|application) )?(forward |ahead )?to the next (round|stage|step)(?! in their\b)|(selected|chosen|cleared|qualified) for the next (round|stage|step)|\bnext round\b/i
 const JOB_SIGNAL =
   /\b(application|applied|applying|applicant|candidate|candidature|recruit\w*|hiring|interview\w*|assessment|shortlist\w*|job offer|offer letter|requisition|position|vacancy)\b/i
 
@@ -101,68 +109,150 @@ const reasonOf = (rule: string, phrase: string, weak = false) =>
   `${weak ? 'Unclear, so not applied: rule' : 'Rule'} "${rule}": "${phrase.replace(/\s+/g, ' ').trim().slice(0, 60)}"`
 
 const ROLE =
-  /\b(engineer|developer|analyst|manager|intern|internship|designer|scientist|consultant|associate|lead|specialist|architect|administrator|executive|trainee|officer|tester|programmer|sde|head|director|representative|raters?|trainers?|transcriptionist|annotator|professionals?)\b/i
+  /\b(engineer|developer|analyst|manager|intern|internship|designer|scientist|consultant|associate|lead|specialist|architect|administrator|executive|trainee|officer|tester|programmer|sde|head|director|representative|raters?|trainers?|transcriptionist|annotator|professionals?|advocate|coordinator|strategist|technician|translator|evaluator|researcher|writer|editor|accountant|generalist)\b/i
 const TEAM_WORDS = '(hiring|recruiting|recruitment|resourcing|talent( acquisition| attraction( and acquisition)?)?|careers?|hr|people|jobs) team'
 const NOT_A_COMPANY = new RegExp(`^(us|you|this|that|a|an|your|we|be|it|any|all|other|another|has|have|is|was|were|been|will|following)\\b|^the following\\b|^[a-z]{0,4}[-_]?\\d+$|^${TEAM_WORDS}$`, 'i')
 
-/** A name cut from text. A " - " ends it ("Acme - Pune"), except inside a title already bounded by "at Company". */
-function clean(s: string | undefined, max: number, keepDash = false) {
+/** Words that start the rest of the sentence after a name: "Acme and the effort you've put into…". */
+const REST = /\s+(?:and (?:for|the|your|our|will|we|are|have|appreciate|while|would)|(?:through|via) (?:our|the)|(?:has|have|was|is|will)(?: been| be| now)?|as an employer|received)(?=\s|[.,;:!]|$).*$/is
+const JOB_ID = '[A-Z]{0,4}[-_]?\\d{4,12}'
+
+/** A name cut from text. A " - " or comma ends a company ("Acme - Pune"), but both can be part of a job title. */
+function clean(s: string | undefined, max: number, title = false) {
   const v = s
-    ?.replace(/\s+/g, ' ')
+    ?.replace(/\*+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s:|,–—-]+/, '')
+    .replace(REST, '')
+    .split(title ? /[!|]|[.;:](?=\s|$)/ : /[!|]|[.,;:](?=\s|$)|\s,|\s[-–—]\s/)[0]
     .replace(/^(the|our)\s+/i, '')
-    .split(keepDash ? /[!|]|[.,;:](?=\s|$)/ : /[!|]|[.,;:](?=\s|$)|\s[-–—]\s/)[0]
-    .replace(/\s+(position|role|job|opening)$/i, '')
+    .replace(/^((job )?(role|position|post|opening|title|vacancy) (of|for|as)|(role|position)\s*:)\s*:?\s*(the\s+)?/i, '')
+    .replace(title ? /\s+(role|position|job|opening|opportunity)\s+(at|with|in|on|through)\s.*$/i : /$^/, '')
+    .replace(/[\s,–-]+(position|role|job|opening|opportunity|vacancy|received)$/i, '')
     .replace(new RegExp(`\\s+${TEAM_WORDS}$`, 'i'), '') // "Acme Hiring team" -> "Acme"
-    .replace(/^["'“”‘’*\s]+|["'“”‘’*\s]+$/g, '')
+    .replace(/^["'“”‘’\s]+|["'“”‘’,\s]+$/g, '')
+    .replace(/․/g, '.')
   return v && v.length > 1 && v.length <= max ? v : null
 }
 
+/** "20417 - Associate Analyst", "Analyst (20417)": the number is the job ID, not part of the title. */
+function splitJobId(title: string): { title: string; id: string | null } {
+  const front = new RegExp(`^(${JOB_ID})\\s*[-–:]?\\s+(?=\\p{L})(.+)$`, 'u').exec(title)
+  if (front) return { title: front[2], id: front[1] }
+  const back = new RegExp(`^(.+?)\\s*(?:\\(\\s*(${JOB_ID})\\s*\\)|,\\s*(${JOB_ID}))$`).exec(title)
+  return back ? { title: back[1], id: back[2] ?? back[3] } : { title, id: null }
+}
+
+const SENTENCE = /\b(will|have|has|had|be) (be|been|not|now|carefully|review\w*|received|decided|moved|submitted)\b|\b(your|you|we|our|you['’]ve|we['’]ve)\b|\breview your\b/i
+const GENERIC = /^(sr|jr|senior|junior|posting|job|jobs|work|working|role|position|post|opening|vacancy|title|team|company|employer|client|application|applications|update|career|careers|hiring|recruiter|recruitment|recruiting|candidate|interview|assessment|register|join|open|new|next steps?|\d+ \w+( on .*)?)$/i
+/** Not a sentence, not one general word, and not longer than a name is. */
+export const plausibleCompany = (s: string) =>
+  !SENTENCE.test(s) && !GENERIC.test(s) && !NOT_A_COMPANY.test(s) && s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length <= 6
+const plausibleTitle = (s: string) => !/^(exploring|joining|working|pursuing|a|an)\b/i.test(s) && !SENTENCE.test(s) && !GENERIC.test(s) && !NOT_A_COMPANY.test(s)
+
+const ROLE_WORD = '(?:position|role|job|opening)'
 // Title + company in one phrase.
 const PAIRS = [
-  /(?:application|applied|applying|apply|interest)\s+(?:to|for|in)\s+(?:the |our )?([^.!\n]{3,120}?)(?:\s+(?:position|role|job|opening))?(?:\s*\([^)]*\))?\s+(?:at|with)\s+([^\n]{2,80})/i,
-  /application (?:received|submitted|confirmation)\s*[:–-]\s*([^\n]{3,120}?)\s+(?:at|with|[-–|])\s+([^\n]{2,80})/i,
-  /interview(?: invitation| scheduled| confirmed)?\s*(?:for|[:–-])\s*(?:the )?([^.!\n]{3,120}?)\s+(?:at|with)\s+([^\n]{2,80})/i,
+  new RegExp(`(?:application|applied|applying|apply|interest)\\s+(?:to|for|in)\\s+(?:the |our )?(?=([^.!\\n]{3,120}?)(?:\\s+${ROLE_WORD}(?:\\s*\\([^)]*\\))?)?\\s+(?:at|with)\\s+([^\\n]{2,160}))`, 'gi'),
+  /application (?:received|submitted|confirmation)\s*[:–-]\s*([^\n]{3,120}?)\s+(?:at|with|[-–|])\s+([^\n]{2,160})/gi,
+  /position (?:filled|closed)\s*[:–-]\s*([^\n]{3,120}?)\s+(?:at|with)\s+([^\n]{2,160})/gi,
+  /interview(?: invitation| scheduled| confirmed)?\s*(?:for|[:–-])\s*(?:the )?([^.!\n]{3,120}?)\s+(?:at|with)\s+([^\n]{2,160})/gi,
+]
+// Company first: "Thank you for applying to Acme for the role of Analyst".
+const COMPANY_FIRST = [
+  /\b(?:application|applied|applying|apply) (?:to|at|with) ([^.!\n]{2,80}?) for the (?:role|position|post) of ([^\n]{2,160})/i,
+  /\binterest in ([^.!\n]{2,80}?) and (?:for )?the ([^.!\n]{3,160}?) (?:role|position)\b/i,
 ]
 // Always a job title.
-const TITLE_SINGLES = [
-  /^indeed application: ([^\n]{2,120})/i,
-  /^application (?:received|submitted|confirmation)\s*[:–-]\s*([^\n]{2,120})/i,
+const SUBMITTED_TITLE = /\bapplication for (?:the )?([^.!\n]{3,120}?) (?:job|position|role) (?:was|has been) (?:submitted|received)/i
+const INDEED_TITLE = /^indeed application: ([^\n]{2,120})/i
+// Usually a job title, sometimes the company.
+const TITLE_SINGLES = [/^application (?:received|submitted|confirmation)\s*[:–-]\s*([^\n]{2,120})/i]
+// Only in the body, and only when it holds a word like "engineer": "our interview process for the Analyst role".
+const BODY_TITLES = [
+  /\bfor (?:the |our )((?:(?!\n\n)[^.!]){3,120}?)\s+(?:role|position|opening|opportunity)\b/gi,
+  /\((?:position|role)\s*:\s*([^)\n]{3,120})\)/gi,
 ]
-// One name, which may turn out to be a title or a company.
+// One name, which may turn out to be a title or a company. Each is tried at every place it occurs.
 const SINGLES = [
-  /application was (?:sent to|viewed by) ([^\n]{2,80})/i,
-  /items were sent to ([^\n]{2,80})/i,
-  /your update from ([^\n]{2,80})/i,
-  /(?:application|applying|applied)(?: to| at| with| for) ([^\n]{2,80})/i,
-  /interview (?:with|at) ([^\n]{2,80})/i,
-  /interest in (?:joining |working at |a career at |opportunities at )?([^\n]{2,80})/i,
+  /application was (?:sent to|viewed by) (?=([^\n]{2,160}))/gi,
+  /items were sent to (?=([^\n]{2,160}))/gi,
+  /your update from (?=([^\n]{2,160}))/gi,
+  /(?:application|applying|applied)(?: to| at| with| for) (?=([^\n]{2,160}))/gi,
+  /interview (?:with|at) (?=([^\n]{2,160}))/gi,
+  /interest in (?:(?:exploring )?a (?:\w+ )?career (?:at|with) |joining |working at |opportunities at )?(?=([^\n]{2,160}))/gi,
 ]
+
+/** Full stops that don't end a sentence are masked ("Sr."); missing spaces after one that does are added ("Acme.We"). */
+const sentences = (s: string) => s
+  .replace(/(?<=[\p{L}\p{N})]{2})([.!?])(?=(?!(?:Com|Ai|Io|Net|Org)\b)\p{Lu}[\p{Ll}’']*[\s,])/gu, '$1 ')
+  .replace(/\b(Sr|Jr|Asst|Assoc|Mgr|Exec|Engg?)\.(?=\s)/gi, '$1․')
 
 function findNames(email: Email) {
   let title: string | null = null
-  for (const source of [email.subject, email.text.slice(0, 2500)]) {
-    for (const re of PAIRS) {
+  let company: string | null = null
+  const setTitle = (v: string | null) => { if (v && plausibleTitle(v)) title ??= v }
+  /** The email's sender confirms this name. */
+  const isSender = (v: string) => fromOwnDomain(v, email.from) || sameCompanyName(v, companyFromSiteSender(email.from) ?? '')
+  const subject = sentences(email.subject)
+  for (const source of [subject, sentences(email.text.slice(0, 2500))]) {
+    const inBody = source !== subject
+    for (const re of COMPANY_FIRST) {
       const m = re.exec(source)
-      const t = clean(m?.[1], 150, true) // "Data Engineer - Search Tools at Acme": the dash is part of the title
-      const c = clean(m?.[2], 80)
-      if (t && c && !ROLE.test(c) && !NOT_A_COMPANY.test(c)) return { title: t, company: c }
+      const c = clean(m?.[1], 80)
+      const t = clean(m?.[2], 150, true)
+      if (!c || !t || !ROLE.test(t) || ROLE.test(c) || !plausibleCompany(c)) continue
+      setTitle(t)
+      company ??= c
     }
-    for (const re of TITLE_SINGLES) title ??= clean(re.exec(source)?.[1], 120)
+    for (const re of PAIRS) {
+      for (const m of [...source.matchAll(re)].slice(0, 6)) {
+        const t = clean(m[1], 150, true) // "Data Engineer - Search Tools at Acme": the dash is part of the title
+        const c = clean(m[2], 80)
+        if (!t || !c || ROLE.test(c) || !plausibleTitle(t) || !plausibleCompany(c) || sameCompanyName(t, c)) continue
+        setTitle(t)
+        company ??= c
+        break
+      }
+    }
+    setTitle(clean(SUBMITTED_TITLE.exec(source)?.[1], 120, true))
+    setTitle(clean(INDEED_TITLE.exec(source)?.[1], 120, true))
+    for (const re of TITLE_SINGLES) {
+      const raw = re.exec(source)?.[1]
+      const c = clean(raw, 80)
+      if (c && !ROLE.test(c) && plausibleCompany(c) && isSender(c)) company ??= c
+      else setTitle(clean(raw, 120, true))
+    }
     for (const re of SINGLES) {
-      const v = clean(re.exec(source)?.[1], 80)
-      if (!v || NOT_A_COMPANY.test(v)) continue
-      if (ROLE.test(v)) title ??= v
-      else return { title, company: v }
+      for (const m of [...source.matchAll(re)].slice(0, 6)) {
+        const c = clean(m[1], 80)
+        const t = clean(m[1]?.split(/,\s/)[0], 120, true)
+        if (t && ROLE.test(t)) {
+          // "Acme - Analyst": a sender called Acme means the first part is the company.
+          const [first, ...rest] = t.split(/\s[-–—]\s/)
+          if (rest.length && !ROLE.test(first) && plausibleCompany(first) && isSender(first)) {
+            company ??= first
+            setTitle(rest.join(' - '))
+          } else setTitle(t)
+        } else if (c && !ROLE.test(c) && plausibleCompany(c)) company ??= c
+      }
     }
+    if (inBody) {
+      for (const re of BODY_TITLES) {
+        for (const m of source.matchAll(re)) {
+          const t = clean(m[1], 120, true)
+          if (t && ROLE.test(t)) setTitle(t)
+        }
+      }
+    }
+    if (title && company) break
   }
-  return { title, company: null }
+  return { title: title as string | null, company: company as string | null }
 }
 
 /** Job boards repeat a "title / company / location" block. Read the line above the company. */
 function titleFromBlock(text: string, company: string) {
   const lines = text.split('\n').map((l) => l.trim()).filter((l) => l && !/^<?https?:\S*$/.test(l)) // links stand between them
   const i = lines.findIndex((l, n) =>
-    n > 0 && (l === company || l.startsWith(`${company} · `) || l.startsWith(`${company} - `)))
+    n > 0 && (l === company || clean(l, 80) === company || l.startsWith(`${company} · `) || l.startsWith(`${company} - `)))
   const t = i > 0 ? lines[i - 1] : ''
   return t && t.length <= 120 && !/[.!?:]$|application|^(hi|hello|dear)\b/i.test(t) ? t : null
 }
@@ -192,11 +282,18 @@ export function findRoles(text: string): string[] {
 const titleCase = (s: string) => s.replace(/[-_.]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 const USELESS_NAME = /no-?reply|do.?not.?reply|notifications?|^(workday|greenhouse|lever|workable|smartrecruiters|ashby|rippling|keka|icims|taleo)$|[_@]/i
 
+/** "workday acme", "Hiring Team | Acme", "Acme Hiring Team (via Tool)" -> the company in a sender's name. */
+function companyInSenderName(name: string, words: RegExp) {
+  const v = clean(name.replace(/\s*\(?\bvia [^)]*\)?\s*$/i, '').replace(words, ' ').replace(/\s+/g, ' ').replace(/^[\s|,–-]+/, '').replace(/\s+team$/i, '').trim(), 80)
+  if (!v || USELESS_NAME.test(v) || !plausibleCompany(v)) return null
+  return v === v.toLowerCase() && !v.includes('.') ? titleCase(v) : v
+}
+
 /** The company behind a tracking-system email: the sender name, or the Workday tenant ("acme@myworkday.com"). */
 function companyFromAtsSender(from: string) {
   const { name, local, domain } = parseSender(from)
-  const fromName = clean(name.replace(/\b(recruiting|recruitment|careers?|talent( acquisition)?|hiring|team|hr|jobs|no-?reply|notifications?)\b/gi, ' ').trim(), 80)
-  if (fromName && !USELESS_NAME.test(fromName)) return fromName
+  const fromName = companyInSenderName(name, /\b(recruiting|recruitment|careers?|talent( acquisition)?|hiring|team|hr|jobs|no-?reply|notifications?)\b|\bworkday\b(?=\s*\S)|(?<=\S\s)\bworkday\b/gi)
+  if (fromName) return fromName
   if (/myworkday/.test(domain) && !/no-?reply|workday|notification/.test(local)) return clean(titleCase(local), 80)
   return null
 }
@@ -211,8 +308,8 @@ function domainLabel(domain: string) {
 /** A company emailing from its own domain: the sender name if it says something, else the domain. */
 function companyFromSiteSender(from: string) {
   const { name, domain } = parseSender(from)
-  const fromName = clean(name.replace(new RegExp(`\\b${TEAM_WORDS}\\b|\\b(talent( acquisition| attraction( and acquisition)?)?|recruiting|recruitment|careers?|interviews?|no-?reply)\\b`, 'gi'), ' ').replace(/\s+/g, ' ').trim(), 80)
-  if (fromName && !USELESS_NAME.test(fromName) && !/@/.test(fromName)) return fromName
+  const fromName = companyInSenderName(name, new RegExp(`\\b${TEAM_WORDS}\\b|\\b(talent( acquisition| attraction( and acquisition)?)?|recruiting|recruitment|careers?|interviews?|no-?reply)\\b`, 'gi'))
+  if (fromName) return fromName
   const label = domainLabel(domain)
   return label.length >= 2 ? titleCase(label) : null
 }
@@ -246,7 +343,7 @@ const INDEED_TITLES = [
 /** The role in an Indeed subject, if it names one. */
 function indeedTitle(subject: string) {
   for (const re of INDEED_TITLES) {
-    const t = clean(re.exec(subject)?.[1], 120)
+    const t = clean(re.exec(subject)?.[1], 120, true)
     if (t && ROLE.test(t) && !/\bindeed\b/i.test(t)) return t
   }
   return null
@@ -254,7 +351,7 @@ function indeedTitle(subject: string) {
 /** Indeed shows the role on one line and "Company - City" on the next. */
 function companyBelowTitle(text: string, title: string) {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
-  const i = lines.findIndex((l) => l.toLowerCase() === title.toLowerCase())
+  const i = lines.findIndex((l) => l.toLowerCase() === title.toLowerCase() || clean(l, 120, true)?.toLowerCase() === title.toLowerCase())
   const c = i >= 0 ? clean(lines[i + 1]?.split(/\s[-–·]\s/)[0], 80) : null
   return c && !NOT_A_COMPANY.test(c) && !ROLE.test(c) && !/application|submitted|indeed/i.test(c) ? c : null
 }
@@ -262,7 +359,8 @@ function companyBelowTitle(text: string, title: string) {
 export type RulesResult =
   | { kind: 'match'; data: Extraction }
   | { kind: 'ignore'; unlessKnownThread?: boolean; noSignal?: boolean }
-  | { kind: 'unknown'; company: string | null }
+  /** `title`: an application for this role was sent, but the email doesn't name the employer. */
+  | { kind: 'unknown'; company: string | null; title?: string }
 
 export function parseWithRules(email: Email): RulesResult {
   const { domain } = parseSender(email.from)
@@ -274,6 +372,7 @@ export function parseWithRules(email: Email): RulesResult {
   if (NOISE_SENDERS.test(domain)) return { kind: 'ignore' }
   if (SUMMARY.test(email.subject)) return { kind: 'ignore' }
   if (!confirm && NOISE.test(email.subject)) return { kind: 'ignore' }
+  if (UNFINISHED.test(email.subject) && !stated(INTERVIEW, email.subject) && !stated(ASSESS, email.subject)) return { kind: 'ignore' }
   if (!JOB_SIGNAL.test(all)) return { kind: 'ignore', noSignal: true }
   if (!confirm && WALK_IN.test(email.subject)) return { kind: 'ignore', unlessKnownThread: true }
 
@@ -288,7 +387,7 @@ export function parseWithRules(email: Email): RulesResult {
   }
   const positive = () => [SCREENING, INTERVIEW, ASSESS, SHORTLIST].some((re) => stated(re, all))
   const reject = stated(REJECT, all)
-  const weakReject = reject ? null : stated(REJECT_WEAK, all)
+  const weakReject = reject ? null : stated(REJECT_WEAK, all) ?? refusalHint(all)
   if (reject || weakReject) {
     set('rejected', 'rejection', reject ?? weakReject)
     // A weak phrase, or a rejection next to an invitation: let the user decide.
@@ -307,13 +406,27 @@ export function parseWithRules(email: Email): RulesResult {
   set(platform?.kind === 'board' && !/viewed/i.test(email.subject) ? 'applied' : 'acknowledged', 'application confirmation', ack)
 
   const names = findNames(email)
-  let company = names.company
-    ?? (platform?.kind === 'ats' ? companyFromAtsSender(email.from) : platform ? null : companyFromSiteSender(email.from))
+  const sender = platform?.kind === 'ats' ? companyFromAtsSender(email.from) : platform ? null : companyFromSiteSender(email.from)
+  // Keka and Workday put the employer in the sender's name, which is safer than a name cut from a sentence.
+  const senderFirst = sender && /^(Keka|Workday)$/.test(platform?.name ?? '') && parseSender(email.from).name
+    && !USELESS_NAME.test(parseSender(email.from).name)
+  let company = names.company && !(senderFirst && !sameCompanyName(names.company, sender)) ? names.company : sender
   let title = names.title
   if (platform?.name === 'Wellfound') {
     // One email can list several expired applications: the user decides.
     if ((body.match(/^\s*expired, applied/gim)?.length ?? 0) > 1) return { kind: 'unknown', company: null }
     company = clean(/^an update from ([^\n]{2,80})/i.exec(email.subject)?.[1], 80) ?? company
+  }
+
+  if (platform?.name === 'HiRist') {
+    const m = /^unpublished job notification\s*[-–]\s*(.+?)\s+[-–]\s+(.+)$/i.exec(email.subject)
+    if (m) [company, title] = [clean(m[1], 80) ?? company, clean(m[2], 120, true) ?? title]
+  }
+  if (source.platform === 'TavoLingo') {
+    if (/tavo ?data/i.test(all)) company = 'Tavo Data'
+    // "Project name - Role"
+    const [project, ...role] = title?.split(/\s[-–—]\s/) ?? []
+    if (role.length && !ROLE.test(project) && ROLE.test(role.join(' - '))) title = role.join(' - ')
   }
 
   // Indeed: an email about one named role is an application, unless it is an alert (filtered above).
@@ -322,7 +435,7 @@ export function parseWithRules(email: Email): RulesResult {
     title ??= indeedTitle(email.subject)
     if (phrase && title) {
       company ??= companyBelowTitle(body, title)
-      if (!company) return { kind: 'unknown', company: null } // a role but no employer: the user decides
+      if (!company) return { kind: 'unknown', company: null, title } // a role but no employer
       type = 'applied'
       reason = reasonOf('Indeed application', phrase)
     }
@@ -334,6 +447,14 @@ export function parseWithRules(email: Email): RulesResult {
   if (!type || !company || !trusted) return { kind: 'unknown', company }
 
   const roles = findRoles(body)
+  const cut = title && splitJobId(title)
+  if (cut) {
+    // "Analyst - Acme": the company is not part of the title.
+    const parts = cut.title.split(/\s[-–—]\s/)
+    if (parts.length > 1 && parts[parts.length - 1].length >= 3 && sameCompanyName(parts[parts.length - 1], company)) parts.pop()
+    title = parts.length > 1 ? cut.title.slice(0, cut.title.lastIndexOf(parts[parts.length - 1]) + parts[parts.length - 1].length) : parts[0]
+    if (sameCompanyName(title, company)) title = null
+  }
   return {
     kind: 'match',
     data: {
@@ -344,7 +465,7 @@ export function parseWithRules(email: Email): RulesResult {
       work_mode: null,
       // One ID for several roles would merge them again when matching, so it is dropped then.
       requisition_id: roles.length > 1 ? null :
-        /\b(?:req(?:uisition)?|job)\s*(?:id|no\.?|number|#)\s*[:#]?\s*([A-Z]{0,4}[-_]?\d{3,12})\b/i.exec(all)?.[1] ?? null,
+        /\b(?:req(?:uisition)?|job)\s*(?:id|no\.?|number|#)\s*[:#]?\s*([A-Z]{0,4}[-_]?\d{3,12})\b/i.exec(all)?.[1] ?? (cut && cut.id) ?? null,
       recruiter_name: null,
       recruiter_email: null,
       job_url: jobUrl(email.links),

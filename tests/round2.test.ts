@@ -302,7 +302,7 @@ describe('2.1 Indeed', () => {
   test('an Indeed email about one named role is an application; without an employer it goes to review; alerts stay ignored', () => {
     expect(parseWithRules(f.indeedGetStarted)).toMatchObject({ kind: 'match', data: {
       event_type: 'applied', company: 'Initech', job_title: 'Junior Data Analyst', platform: 'Indeed' } })
-    expect(parseWithRules(f.indeedNoCompany)).toEqual({ kind: 'unknown', company: null })
+    expect(parseWithRules(f.indeedNoCompany)).toEqual({ kind: 'unknown', company: null, title: 'Cloud Support Engineer' })
     expect(parseWithRules(f.indeedAlert).kind).toBe('ignore')
     expect(parseWithRules(f.indeed)).toMatchObject({ data: { event_type: 'applied', company: 'Initech', job_title: 'ETL Developer' } })
   })

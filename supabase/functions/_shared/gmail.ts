@@ -15,7 +15,7 @@ const SENDERS = [
   'kekamail.com', 'icims.com', 'taleo.net',
 ]
 // Job-alert senders under the domains above: never an application, so never opened.
-const EXCLUDED = ['jobalert.indeed.com', 'match.indeed.com', 'jobalerts-noreply@linkedin.com', 'ambitionbox.com', 'topresume.com']
+const EXCLUDED = ['jobalert.indeed.com', 'match.indeed.com', 'jobalerts-noreply@linkedin.com', 'ambitionbox.com', 'topresume.com', 'codingninjas.com']
 const SUBJECTS = [
   '"your application"', '"thank you for applying"', '"thanks for applying"', '"application received"',
   '"application for"', '"application to"', '"application status"', 'interview', 'assessment', '"coding test"',
@@ -83,14 +83,14 @@ export function toEmail(msg: GmailMessage): Email {
   walk(msg.payload)
   const header = (n: string) => msg.payload.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? ''
   const html = found['text/html'] ?? ''
-  const plain = tidy(found['text/plain'] ?? '')
+  const plain = tidy(entities(found['text/plain'] ?? '')) // some senders leave "&nbsp;" in the plain part
   const fromHtml = tidy(htmlToText(html)).slice(0, 20_000)
   const links = [...html.matchAll(/href\s*=\s*["'](https?:[^"']+)["']/gi)]
     .map((m) => entities(m[1]))
     .concat(plain.match(/https?:\/\/[^\s<>)]+/g) ?? [])
   return {
     from: header('from'),
-    subject: header('subject'),
+    subject: entities(header('subject')),
     text: plain.length > 40 || !html ? plain.slice(0, 20_000) : fromHtml,
     ...(plain.length > 40 && fromHtml && { htmlText: fromHtml }),
     links: links.slice(0, 100),

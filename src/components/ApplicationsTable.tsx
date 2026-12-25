@@ -5,6 +5,7 @@ import {
   byDefaultOrder, formatDate, gmailLink, GMAIL_LINK_TITLE, STATUSES, statusLabel, trashApplications, updateApplications,
   type Application, type LatestEmail, type Platform,
 } from '../lib/data'
+import { lastChange } from '../lib/merge'
 import StarButton from './StarButton'
 import StatusBadge from './StatusBadge'
 import { Button, Input, Select } from './ui'
@@ -131,7 +132,7 @@ export default function ApplicationsTable({ apps, latest, gmailEmail, platforms,
                     <td className="px-2 py-2"><StatusBadge status={a.status} /></td>
                     <td className="px-2 py-2">{a.platform}</td>
                     <td className="px-2 py-2 whitespace-nowrap">{formatDate(a.applied_at)}</td>
-                    <td className="px-2 py-2 whitespace-nowrap">{formatDate(a.status_at)}</td>
+                    <td className="px-2 py-2 whitespace-nowrap">{formatDate(lastChange(a))}</td>
                     <td className="px-2 py-1">
                       {mail && (
                         <a href={gmailLink(mail, gmailEmail)} target="_blank" rel="noreferrer" title={GMAIL_LINK_TITLE}

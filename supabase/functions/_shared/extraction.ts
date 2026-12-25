@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { plausibleCompany } from './rules.ts'
 
 export interface Email {
   from: string
@@ -119,7 +120,8 @@ export function parseAiOutput(raw: string, email: Email): AiResult {
 
   const haystack = squash(`${email.from} ${email.subject} ${email.text}`)
   const grounded = (v: string | null) => (v && squash(v) && haystack.includes(squash(v)) ? v : null)
-  const realCompany = grounded(company)
+  const inEmail = grounded(company)
+  const realCompany = inEmail && plausibleCompany(inEmail) ? inEmail : null
   if (!realCompany) return { kind: 'invalid', why: company ? 'ai_unsure_company' : 'ai_no_company' }
   if (!event_type) return { kind: 'invalid', why: 'ai_no_status', company: realCompany }
   return {

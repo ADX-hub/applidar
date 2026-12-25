@@ -52,7 +52,7 @@ describe('visible text', () => {
 describe('plain text without the company or the role', () => {
   test('Indeed: the employer is only in the HTML', () => {
     const email = message(INDEED, 'Indeed Application: Onboarding Specialist', PLAIN, indeedHtml())
-    expect(parseWithRules(email)).toEqual({ kind: 'unknown', company: null }) // the bug
+    expect(parseWithRules(email)).toMatchObject({ kind: 'unknown', company: null }) // the bug
     expect(readEmail(email).rules).toMatchObject({ kind: 'match', data: { company: 'Initech (India)', job_title: 'Onboarding Specialist', event_type: 'applied', platform: 'Indeed' } })
   })
 

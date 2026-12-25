@@ -4,7 +4,7 @@ import {
   addPlatform, check, formatDate, loadEvents, message, STATUSES, statusLabel, trashApplications,
   type AppEvent, type Application, type DuplicatePair, type Platform,
 } from '../lib/data'
-import { mergeDefaults } from '../lib/merge'
+import { lastChange, mergeDefaults } from '../lib/merge'
 import { supabase } from '../lib/supabase'
 import EventList from './EventList'
 import PlatformSelect, { isNewPlatform } from './PlatformSelect'
@@ -59,7 +59,7 @@ export default function DuplicatesList({ pairs, apps, platforms, act, reload }: 
         <dt className="text-muted">Platform</dt><dd>{a.platform}</dd>
         <dt className="text-muted">Status</dt><dd><StatusBadge status={a.status} /></dd>
         <dt className="text-muted">Applied</dt><dd>{formatDate(a.applied_at)}</dd>
-        <dt className="text-muted">Last change</dt><dd>{formatDate(a.status_at)}</dd>
+        <dt className="text-muted">Last change</dt><dd>{formatDate(lastChange(a))}</dd>
       </dl>
       <EventList events={events.get(a.id) ?? []} compact />
     </div>

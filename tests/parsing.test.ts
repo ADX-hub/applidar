@@ -27,7 +27,7 @@ test.each([
   ['workable (company in subject, not "Workable")', f.workable, 'acknowledged', 'Gringotts', null, 'Company website', 'Workable'],
   // Feedback round 1
   ['HiRist application confirmation', f.hiristApplied, 'applied', 'Stark Analytics', 'Business Analyst', 'HiRist', null],
-  ['HiRist recruiter removed the job', f.hiristRemoved, 'position_closed', 'Stark Analytics', null, 'HiRist', null],
+  ['HiRist recruiter removed the job', f.hiristRemoved, 'position_closed', 'Stark Analytics', 'Business Analyst', 'HiRist', null],
   ['position filled (not a rejection)', f.positionFilled, 'position_closed', 'Cyberdyne', null, 'Company website', 'Workday'],
   ['shortlisted, from the company domain', f.shortlisted, 'shortlisted', 'Vandelay Consulting Services', null, 'Company website', null],
   ['TavoLingo via Lever: assessment pending', f.tavolingo, 'assessment', 'Tavolingo', 'Image Label Reviewers', 'TavoLingo', 'Lever'],
@@ -35,7 +35,7 @@ test.each([
   ['company careers-site confirmation', f.careersSite, 'acknowledged', 'Oceanic Air', 'Cabin Systems Analyst', 'Company website', null],
   ['"confirming receipt, added to pipeline"', f.pipeline, 'acknowledged', 'Massive', 'Business Analyst', 'Company website', null],
   ['Indeed "you applied"', f.indeedYouApplied, 'applied', 'Initech', 'Experienced IT professionals', 'Indeed', null],
-  ['"complete your interview"', f.completeInterview, 'interview', 'Globex', null, 'Company website', null],
+  ['"complete your interview"', f.completeInterview, 'interview', 'Globex', 'Analyst', 'Company website', null],
 ])('rules: %s', (_n, email, event_type, company, job_title, platform, ats) => {
   expect(parseWithRules(email)).toMatchObject({ kind: 'match', data: { event_type, company, job_title, platform, ats } })
 })

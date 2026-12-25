@@ -5,7 +5,7 @@ import { buildQuery, gmailGet, ReconnectNeeded, toEmail, type GmailMessage } fro
 import { googleToken } from './google_auth.ts'
 import { env, HttpError, must, type Admin } from './http.ts'
 import { isIgnoredByUser, type IgnoreRule } from './ignore.ts'
-import { findApplication, type AppRow } from './match.ts'
+import { employerFor, findApplication, type AppRow } from './match.ts'
 import { PROVIDER_INFO, type ProviderName } from './providers.ts'
 import { emptySummary, type ReviewReason, type Summary } from './review.ts'
 import { parseSender, readEmail, sourceOf, type RulesResult } from './rules.ts'
@@ -121,21 +121,24 @@ async function saveEvent(ctx: Ctx, msg: GmailMessage, email: Email, data: Extrac
   const apps = must(await admin.from('applications')
     .select(SAVED_COLUMNS)
     .eq('user_id', userId).order('applied_at', { ascending: false }).limit(1000)) as unknown as SavedApp[]
-  const thread = must(await admin.from('application_events').select('application_id')
-    .eq('user_id', userId).eq('gmail_thread_id', msg.threadId)) as { application_id: string }[]
+  const thread = must(await admin.from('application_events').select('application_id, gmail_message_id')
+    .eq('user_id', userId).eq('gmail_thread_id', msg.threadId)) as { application_id: string; gmail_message_id: string | null }[]
+  // On a re-scan the email already belongs to an application, so "which one?" is no longer a question.
+  const known = thread.some((t) => t.gmail_message_id === msg.id)
   const { roles, ...rest } = data
   const titles = roles?.length ? roles : [data.job_title]
   const { summary } = ctx.result
   for (const [part, job_title] of titles.entries()) {
     const one = { ...rest, job_title }
-    const match = findApplication(apps, thread.map((t) => t.application_id), one, eventAt)
+    const found = findApplication(apps, thread.map((t) => t.application_id), one, eventAt)
+    const match = { id: found.id, hold: found.hold && !known }
     const id = must(await admin.rpc('record_email_event', {
       p_user: userId,
       p_message_id: msg.id,
       p_thread_id: msg.threadId,
       p_event_at: eventAt.toISOString(),
       p_application_id: match.id,
-      p_data: one,
+      p_data: { ...one, board: sourceOf(email).board },
       p_source: source,
       p_hold: match.hold || needsHold(one),
       p_part: part,
@@ -290,6 +293,18 @@ async function processOne(ctx: Ctx, row: Row) {
       if (known.length) rules = { kind: 'unknown', company: null }
     }
 
+    if (rules.kind === 'unknown' && rules.title) {
+      // The job board doesn't name the employer, but the employer may have written within minutes about the same role.
+      const at = new Date(Number(msg.internalDate))
+      const near = must(await admin.from('applications').select(SAVED_COLUMNS).eq('user_id', userId)
+        .order('applied_at', { ascending: false }).limit(1000)) as unknown as SavedApp[]
+      const company = employerFor(near, rules.title, at)
+      if (company) {
+        rules = { kind: 'match', data: { event_type: 'applied', company, job_title: rules.title, location: null, work_mode: null,
+          requisition_id: null, recruiter_name: null, recruiter_email: null, job_url: null, ...sourceOf(email), confidence: 0.9,
+          reason: 'Rule "same job": the employer confirmed this role within 30 minutes' } }
+      }
+    }
     if (rules.kind === 'match') await saved(rules.data, 'rules')
     else if (rules.kind === 'ignore') await noise()
     else if (ctx.aiPaused) await unclear(rules.company, ctx.pausedFor, true)

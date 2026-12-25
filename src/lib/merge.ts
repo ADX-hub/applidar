@@ -44,3 +44,7 @@ export function mergeDefaults(keep: Side, other: Side) {
 /** Applications with the same company and job title, compared the way the duplicate check does (case, dashes, "Pvt Ltd"…). */
 export const findSameJob = <T extends { company: string; job_title: string | null }>(apps: T[], company: string, title: string | null) =>
   apps.filter((a) => sameCompanyName(a.company, company) && base(a.job_title ?? '') === base(title ?? ''))
+
+/** The last status change, but never before the Applied date: the user may have typed a later one. */
+export const lastChange = (a: { status_at: string; applied_at: string }) =>
+  Date.parse(a.status_at) < Date.parse(a.applied_at) ? a.applied_at : a.status_at

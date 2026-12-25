@@ -7,7 +7,7 @@ export const REVIEW_REASONS = {
   ai_waiting: "Waiting for AI: the provider couldn't be used",
   ai_unusable: "AI read it but didn't give a usable answer",
   ai_no_company: 'AI found no company name in the email',
-  ai_unsure_company: "AI wasn't sure about the company: the name it gave isn't in the email",
+  ai_unsure_company: "AI wasn't sure about the company: the name it gave isn't in the email, or isn't a name",
   ai_no_status: "AI couldn't tell what the email means for your application",
   failed: 'Could not be read after several tries',
   restored: 'You restored it from Ignored by AI',
