@@ -1,6 +1,6 @@
 import { AiError, buildInput, getAdapter } from './ai.ts'
 import { decrypt } from './crypto.ts'
-import { DEFAULT_ZONE, findDeadlines } from './deadlines.ts'
+import { DEFAULT_ZONE, findDeadlines, findSubmission } from './deadlines.ts'
 import { needsHold, parseAiOutput, type AiResult, type Email, type Extraction } from './extraction.ts'
 import { buildQuery, gmailGet, ReconnectNeeded, toEmail, type GmailMessage } from './gmail.ts'
 import { googleToken } from './google_auth.ts'
@@ -150,6 +150,7 @@ async function saveEvent(ctx: Ctx, msg: GmailMessage, email: Email, data: Extrac
     })) as string | null
     if (!id) continue
     if (part === 0) {
+      if (!match.hold) await closeDeadline(ctx, id, email, eventAt)
       for (const d of findDeadlines(email, eventAt, one.event_type, ctx.zone)) {
         must(await admin.rpc('record_deadline', {
           p_user: userId, p_app: id, p_kind: d.kind, p_due: d.due.toISOString(), p_phrase: d.phrase,
@@ -171,6 +172,27 @@ async function saveEvent(ctx: Ctx, msg: GmailMessage, email: Email, data: Extrac
       must(await admin.from('applications').update({ review_reason: why }).eq('user_id', userId).eq('id', id))
     }
   }
+}
+
+/**
+ * The email confirms that an assessment or interview was handed in: the open deadline it answers is done.
+ * Only a deadline from an earlier email counts. An interview at a set time is done only once that time has come.
+ */
+async function closeDeadline(ctx: Ctx, applicationId: string, email: Email, eventAt: Date) {
+  const submitted = findSubmission(email)
+  if (!submitted) return
+  const { admin, userId } = ctx
+  const open = (must(await admin.from('deadlines').select('id, kind, due_at, email_at, state_at, created_at').eq('user_id', userId)
+    .eq('application_id', applicationId).eq('state', 'open')) as Record<'id' | 'kind' | 'due_at' | 'email_at' | 'state_at' | 'created_at', string>[])
+    .filter((d) => Date.parse(d.email_at) < eventAt.getTime())
+    // Read again: what the user opened again by hand stays open.
+    .filter((d) => !ctx.rescan || Date.parse(d.state_at) === Date.parse(d.created_at))
+  // An invitation to a recorded interview gives a 'reply' deadline; 'interview' is a meeting at a set time.
+  const order = submitted.kind === 'assessment' ? ['assessment', 'reply'] : ['reply', 'assessment']
+  const answered = order.map((kind) => open.find((d) => d.kind === kind)).find(Boolean)
+  const met = submitted.kind === 'interview' ? open.find((d) => d.kind === 'interview' && Date.parse(d.due_at) <= eventAt.getTime()) : undefined
+  const ids = [answered, met].flatMap((d) => (d ? [d.id] : []))
+  if (ids.length) must(await admin.from('deadlines').update({ state: 'done' }).eq('user_id', userId).in('id', ids))
 }
 
 /**
@@ -318,6 +340,7 @@ async function processOne(ctx: Ctx, row: Row) {
     }
     if (rules.kind === 'match') await saved(rules.data, 'rules')
     else if (rules.kind === 'ignore') await noise()
+    else if (rules.advert) await unclear(null, 'advert') // never sent to the AI, never an application by itself
     else if (ctx.aiPaused) await unclear(rules.company, ctx.pausedFor, true)
     else if (!ctx.ai) await unclear(rules.company, 'not_checked')
     else {

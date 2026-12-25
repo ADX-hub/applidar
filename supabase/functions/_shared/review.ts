@@ -12,6 +12,7 @@ export const REVIEW_REASONS = {
   failed: 'Could not be read after several tries',
   restored: 'You restored it from Ignored by AI',
   unclear: "The built-in rules couldn't read it",
+  advert: 'Looks like an advert for a course, but mentions an application',
   // Applications
   two_matches: 'Could match two applications',
   offer: 'Looks like an offer: please confirm',

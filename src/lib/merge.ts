@@ -1,7 +1,7 @@
 // Defaults for merging two applications. Kept identical to public.merge_status in the round-2 migration,
 // which applies the same rule when it merges by itself.
 
-import { base, sameCompanyName } from '../../supabase/functions/_shared/match.ts'
+import { sameCompanyName, titleKey } from '../../supabase/functions/_shared/match.ts'
 
 interface StatusSide { status: string; status_at: string; status_manual: boolean }
 
@@ -43,7 +43,7 @@ export function mergeDefaults(keep: Side, other: Side) {
 
 /** Applications with the same company and job title, compared the way the duplicate check does (case, dashes, "Pvt Ltd"…). */
 export const findSameJob = <T extends { company: string; job_title: string | null }>(apps: T[], company: string, title: string | null) =>
-  apps.filter((a) => sameCompanyName(a.company, company) && base(a.job_title ?? '') === base(title ?? ''))
+  apps.filter((a) => sameCompanyName(a.company, company) && titleKey(a.job_title ?? '', a.company) === titleKey(title ?? '', a.company))
 
 /** The last status change, but never before the Applied date: the user may have typed a later one. */
 export const lastChange = (a: { status_at: string; applied_at: string }) =>

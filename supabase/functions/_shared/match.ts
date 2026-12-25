@@ -30,14 +30,33 @@ const unknownPlatform = (p: string | null | undefined) => !p || p.toLowerCase() 
 export const samePlatform = (a: string | null | undefined, b: string | null | undefined) =>
   unknownPlatform(a) || unknownPlatform(b) || a!.toLowerCase() === b!.toLowerCase()
 
-/** Titles are equal, also when only one of them has a "(India)" at the end. */
-export function sameTitle(a: string, b: string) {
-  const bare = (s: string) => base(s.replace(/\s*\([^()]*\)\s*$/, ''))
-  return base(a) === base(b) || base(a) === bare(b) || bare(a) === base(b)
+const SHORT_FORMS: Record<string, string> = {
+  tech: 'technology', engr: 'engineer', engg: 'engineering', sr: 'senior', jr: 'junior', mgr: 'manager', asst: 'assistant', assoc: 'associate',
+  dev: 'developer', ops: 'operations', mktg: 'marketing', coord: 'coordinator', rep: 'representative', admin: 'administrator',
+}
+/**
+ * A job title for comparing: without the company's name, short forms written out. "Tech Associate - Acme" at Acme and
+ * "Technology Associate" are the same. Kept identical to public.title_key.
+ */
+export function titleKey(title: string, company = '') {
+  const [full, short] = [base(company), normCompany(company)]
+  const parts = title.split(/[-–—|,:;()/]+|\bat\b/i).map(base).filter(Boolean)
+  const kept = parts.filter((p) => p !== full && normCompany(p) !== short)
+  let key = (kept.length ? kept : parts).join(' ')
+  // A name of one word can be part of the title itself ("Data Analyst" at Data Ltd), so in running text only longer ones go.
+  for (const name of [full, short]) if (name.includes(' ')) key = ` ${key} `.replaceAll(` ${name} `, ' ').trim() || key
+  return key.split(' ').map((w) => (Object.hasOwn(SHORT_FORMS, w) ? SHORT_FORMS[w] : w)).join(' ')
+}
+
+/** Titles at one company are equal, also when only one of them has a "(India)" at the end. */
+export function sameTitle(a: string, b: string, company = '') {
+  const key = (s: string) => titleKey(s, company)
+  const bare = (s: string) => key(s.replace(/\s*\([^()]*\)\s*$/, ''))
+  return key(a) === key(b) || key(a) === bare(b) || bare(a) === key(b)
 }
 /** "Business Analyst" and "Business Analyst, Field Support". Kept identical to public.similar_titles. */
-const similarTitles = (a: string, b: string) => {
-  const [x, y] = [base(a).split(' '), base(b).split(' ')].sort((p, q) => p.length - q.length)
+const similarTitles = (a: string, b: string, company: string) => {
+  const [x, y] = [titleKey(a, company).split(' '), titleKey(b, company).split(' ')].sort((p, q) => p.length - q.length)
   return x.length >= 2 && x.every((w) => y.includes(w))
 }
 
@@ -62,7 +81,7 @@ export function findApplication(apps: AppRow[], threadAppIds: string[], e: Extra
   const title = e.job_title ? base(e.job_title) : null
   const sameCompany = apps.filter((a) => sameCompanyName(a.company, e.company))
   // Templated mails can share a thread, so a different company or title overrules the thread.
-  const titleConflict = (a: AppRow) => title !== null && a.job_title !== null && !sameTitle(a.job_title, e.job_title!)
+  const titleConflict = (a: AppRow) => title !== null && a.job_title !== null && !sameTitle(a.job_title, e.job_title!, a.company)
   const pick = (list: AppRow[]) => {
     if (list.length === 1) return { id: list[0].id, hold: false }
     // Several candidates: attach to the latest but let the user confirm.
@@ -83,11 +102,11 @@ export function findApplication(apps: AppRow[], threadAppIds: string[], e: Extra
   const isConfirmation = e.event_type === 'applied' || (e.event_type === 'acknowledged' && e.platform.toLowerCase() === EMPLOYER)
   if (isConfirmation) {
     const pair = nearby.filter((a) => gap(a) <= PAIR_MS && oneBoardOneEmployer(a.platform, e.platform)
-      && (title === null || a.job_title === null || sameTitle(a.job_title, e.job_title!) || similarTitles(a.job_title, e.job_title!)))
-    const best = pair.filter((a) => title !== null && a.job_title !== null && sameTitle(a.job_title, e.job_title!))
+      && (title === null || a.job_title === null || sameTitle(a.job_title, e.job_title!, a.company) || similarTitles(a.job_title, e.job_title!, a.company)))
+    const best = pair.filter((a) => title !== null && a.job_title !== null && sameTitle(a.job_title, e.job_title!, a.company))
     if (pair.length) return pick(best.length ? best : pair)
   }
-  const exact = nearby.filter((a) => title !== null && a.job_title !== null && sameTitle(a.job_title, e.job_title!))
+  const exact = nearby.filter((a) => title !== null && a.job_title !== null && sameTitle(a.job_title, e.job_title!, a.company))
   if (exact.length) {
     const same = exact.filter((a) => samePlatform(a.platform, e.platform)
       || (!isConfirmation && oneBoardOneEmployer(a.platform, e.platform)))
@@ -104,6 +123,6 @@ export function findApplication(apps: AppRow[], threadAppIds: string[], e: Extra
  */
 export function employerFor(apps: AppRow[], title: string, eventAt: Date): string | null {
   const hits = apps.filter((a) => !a.deleted_at && a.platform.toLowerCase() === EMPLOYER && a.job_title !== null
-    && sameTitle(a.job_title, title) && Math.abs(eventAt.getTime() - Date.parse(a.applied_at)) <= PAIR_MS)
+    && sameTitle(a.job_title, title, a.company) && Math.abs(eventAt.getTime() - Date.parse(a.applied_at)) <= PAIR_MS)
   return hits.length === 1 ? hits[0].company : null
 }

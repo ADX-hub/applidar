@@ -239,3 +239,31 @@ export function findDeadlines(email: Email, sentAt: Date, type: EventType, home:
   if (meet) out.push({ kind: 'interview', due: meet.due, phrase: meet.phrase })
   return out
 }
+
+// ---------------------------------------------------------------- "we received your assessment"
+
+const HOW = String.raw`(?:(?:video|online|coding|technical|recorded|pre-?recorded|one-?\s?way|take-?home|written|aptitude|skills?|virtual|screening|first|second|final|completed|recent) ){0,3}`
+const NOT_IT = String.raw`(?! (?:request|invit|slot|link|schedul|feedback|availab|booking|details|dates?\b|preference|form\b|question|prep|tips|guide|course))`
+const WORK = String.raw`${HOW}(assessments?|assignment|test|challenge|quiz|questionnaire|exercise|case study|interview)\b${NOT_IT}`
+const SUBMITTED = [
+  String.raw`\byour ${WORK}[^.!?]{0,80}? (?:has|have|was|were|is) (?:(?:now|been|successfully|also) ){0,3}(?:submitted|received|completed|recorded)\b`,
+  String.raw`\b(?:received|recorded) your ${WORK}`,
+  String.raw`\bthank(?:s| you)(?: so much| very much)? for (?:successfully )?(?:completing|submitting|taking|finishing|recording|attending) (?:the |your |our |an? )?${WORK}`,
+  String.raw`\byou(?:'ve|’ve| have)? (?:now )?(?:successfully )?(?:completed|submitted|finished) (?:the|your|our|an?) ${WORK}`,
+  String.raw`^(?:re: )?(?:your )?${WORK} (?:successfully )?(?:submitted|received|completed)\b`,
+].map((p) => new RegExp(p, 'i'))
+/** "Once your test has been submitted", "we have not received your test": nothing was handed in yet. */
+const NOT_YET = /\b(?:if|once|when|after|until|till|unless|before|whether|as soon as|should|must|please|ensure|make sure|not|never|yet|reminder|will)\b|n['’]t\b/i
+
+/** The email confirms that the user handed in an assessment, or did an interview. Null when it says anything less clear. */
+export function findSubmission(email: Email): { kind: 'assessment' | 'interview'; phrase: string } | null {
+  for (const s of sentences(email)) {
+    for (const re of SUBMITTED) {
+      const m = re.exec(s)
+      if (m && !NOT_YET.test(s.slice(0, m.index + m[0].length))) {
+        return { kind: m[1].toLowerCase() === 'interview' ? 'interview' : 'assessment', phrase: m[0].trim() }
+      }
+    }
+  }
+  return null
+}

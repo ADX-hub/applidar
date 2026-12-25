@@ -55,6 +55,11 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - Times without a zone use `profiles.time_zone` (default Asia/Kolkata, Settings).
 - "Add to Google Calendar" on each deadline: a plain link with the event filled in. No calendar access.
 
+2026-12-26: fixes from live use (`tests/round7.test.ts`):
+- Titles are compared without the company's name and with short forms written out (`titleKey` in `_shared/match.ts`, `title_key` in migration `20261226000004_title_key.sql`). Similar titles go to Possible duplicates as before.
+- An email that confirms a handed-in assessment or interview marks the open deadline as done (`findSubmission` in `_shared/deadlines.ts`). Not when it is unsure which application is meant, and not again after the user reopened it.
+- Course and interview-preparation adverts are ignored before anything else reads them. One that also mentions an application goes to Needs review and is never sent to the AI.
+
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
 ## Private data and git

@@ -1,3 +1,4 @@
+import { findSubmission } from './deadlines.ts'
 import type { Email, EventType, Extraction } from './extraction.ts'
 import { sameCompanyName } from './match.ts'
 
@@ -360,7 +361,29 @@ export type RulesResult =
   | { kind: 'match'; data: Extraction }
   | { kind: 'ignore'; unlessKnownThread?: boolean; noSignal?: boolean }
   /** `title`: an application for this role was sent, but the email doesn't name the employer. */
-  | { kind: 'unknown'; company: string | null; title?: string }
+  | { kind: 'unknown'; company: string | null; title?: string; advert?: boolean }
+
+// Adverts for courses and interview preparation: something to learn, and words that sell it.
+const STUDY =
+  /\b(courses?|boot ?camps?|master ?class(es)?|workshops?|webinars?|certifications?|cohorts?|curriculum|syllabus|mock interviews?|interview[- ](prep\w*|training|coaching|kit|course|bootcamp)|(placement|training|learning|upskilling|mentorship|certificate) program(me)?s?|(demo|trial|live|free) class(es)?)\b/i
+const SELL =
+  /\benrol(l|ls|led|ling|ment)?\b|\bregister (now|today|here|for free)\b|\b(book|reserve|claim|grab|save) (your|a) (free )?(seat|spot|demo|trial|discount)\b|\b(limited|few|only \d+) (seats|spots)\b|\bseats (are )?(left|filling|limited)\b|\b\d+ ?% (off|discount)|\bdiscount(ed)?\b|\bearly[- ]bird\b|\bcoupon\b|\bfree (trial|demo|class|masterclass|webinar|workshop|counsell?ing)\b|\b(no[- ]cost )?emi\b|\bupskill\w*|\bjob[- ]ready\b|\bplacement (guarantee|assistance|support)\b|\b(crack|ace|clear|nail) (\w+ ){0,5}interviews?\b|\bbuild the skills\b|\bstart learning\b|\b(next|new) (batch|cohort) (starts|begins)\b/i
+const APPLIED_FOR_ROLE = /\b(your application (for|to)|applying (for|to)|applied (for|to)) (the )?[^.\n]{3,80}? (position|role|job)\b|\bfor the (position|role|post) of\b/i
+const countOf = (re: RegExp, s: string) => new Set([...s.matchAll(new RegExp(re.source, 'gi'))].map((m) => m[0].toLowerCase())).size
+
+/** 'advert': for a course or interview preparation. 'unsure': also talks about an application, so the user decides. */
+function courseAdvert(email: Email): 'advert' | 'unsure' | null {
+  const platform = platformOf(email.from)
+  if (platform?.kind === 'ats') return null // only employers write through these
+  const { subject } = email
+  const body = `${email.text}\n\n${email.htmlText ?? ''}`.slice(0, 12_000)
+  const pitch = STUDY.test(body) && SELL.test(body)
+  const inSubject = (STUDY.test(subject) && SELL.test(subject)) || ((STUDY.test(subject) || SELL.test(subject)) && pitch)
+  // Job boards add adverts below real confirmations, so there only the subject tells.
+  if (!inSubject && (platform || !pitch || countOf(SELL, body) < 2)) return null
+  const genuine = CONFIRM_SUBJECT.test(subject) || APPLIED_FOR_ROLE.test(body) || stated(ACK, body)
+  return genuine ? 'unsure' : 'advert'
+}
 
 export function parseWithRules(email: Email): RulesResult {
   const { domain } = parseSender(email.from)
@@ -373,6 +396,8 @@ export function parseWithRules(email: Email): RulesResult {
   if (SUMMARY.test(email.subject)) return { kind: 'ignore' }
   if (!confirm && NOISE.test(email.subject)) return { kind: 'ignore' }
   if (UNFINISHED.test(email.subject) && !stated(INTERVIEW, email.subject) && !stated(ASSESS, email.subject)) return { kind: 'ignore' }
+  const advert = courseAdvert(email)
+  if (advert) return advert === 'advert' ? { kind: 'ignore' } : { kind: 'unknown', company: null, advert: true }
   if (!JOB_SIGNAL.test(all)) return { kind: 'ignore', noSignal: true }
   if (!confirm && WALK_IN.test(email.subject)) return { kind: 'ignore', unlessKnownThread: true }
 
@@ -402,6 +427,7 @@ export function parseWithRules(email: Email): RulesResult {
     set('assessment', 'assessment', stated(ASSESS, all))
     set('shortlisted', 'shortlisted', stated(SHORTLIST, all))
   }
+  set('acknowledged', 'submission received', findSubmission(email)?.phrase ?? null)
   const ack = confirm ? CONFIRM_SUBJECT.exec(email.subject)?.[0] ?? null : stated(ACK, all)
   set(platform?.kind === 'board' && !/viewed/i.test(email.subject) ? 'applied' : 'acknowledged', 'application confirmation', ack)
 
@@ -493,6 +519,7 @@ export function readEmail(email: Email): { rules: RulesResult; email: Email } {
     return rules.noSignal && second.kind === 'match' ? { rules: second, email: html } : { rules, email }
   }
   const richer = html.text.length > email.text.length ? html : email
+  if (rules.kind === 'unknown' && rules.advert) return { rules, email }
   if (rules.kind === 'unknown') return second.kind === 'match' ? { rules: second, email: html } : { rules, email: richer }
   // The plain text gave everything but the role: take only that, and only for the same company.
   const inBody = findNames({ ...html, subject: '' }) // the subject alone may have named the company
