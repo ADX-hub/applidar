@@ -40,6 +40,13 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - Tests: `createDb` runs the migrations once per file and gives each test a copy.
 - Paused by the user until the re-scan is checked: "Learn from my corrections" (rules from the user's corrections). Designed only; no code or migration in the repo.
 
+2026-12-25: feedback round 4, sections 1 and 2 (`docs/feedback-round-4.md`, kept out of git) built, 242 tests pass, and live: migration `20261225000002_same_job_two_emails.sql` pushed (rows identical before and after), 4 functions deployed (version 7) from `886c132`. Checked live: 401 without a login or with an invalid one, 403 from another origin.
+- Reading: names stop at the sentence end, HTML codes are decoded, job IDs and edge words are dropped; a sentence or one general word is never saved as a company (`plausibleCompany` in `_shared/rules.ts`, also for AI answers). More refusal wordings. One-job summaries, course adverts and "complete your application" reminders are ignored.
+- One job, two emails: a job board and an employer within 30 minutes give one application with the board as the platform (`_shared/match.ts`). Unsure pairs are listed under Possible duplicates, never merged.
+- "Last change" is never shown before the Applied date.
+- Known limits: an application that already holds emails for several roles is not split by a re-scan. Typed titles are never corrected.
+- Next [user]: sections 3 (speed) and 4 (deadlines), then "Learn from my corrections" (`docs/learned-rules-design.md`). Open question (section 5): one application per job in Naukri daily summaries.
+
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
 ## Next (in order)
