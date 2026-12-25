@@ -2,7 +2,7 @@
 
 Status: proposed 2026-12-12; user decisions recorded in §9. Detailed schema, RLS policies, OAuth sequence and threat model come in Phase 2 (`docs/SECURITY.md`).
 
-## 1. Stack (confirmed, no changes from the brief)
+## 1. Stack (confirmed)
 
 | Layer | Choice | Why |
 |---|---|---|

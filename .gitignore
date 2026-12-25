@@ -10,6 +10,10 @@ dist/
 supabase/.temp/
 supabase/.branches/
 
+# Working notes and the original brief: only on the owner's PC
+/docs/PROGRESS.md
+/docs/PROJECT_BRIEF.md
+
 # Personal Claude Code settings
 .claude/settings.local.json
 

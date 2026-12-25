@@ -83,3 +83,5 @@ Open any page with `?demo` (for example `/?demo`), or build with `VITE_DEMO=true
 - Invite-only: sign-ups are off. Accounts are created by the admin.
 - While the Google OAuth app is in Testing mode, Gmail has to be reconnected every 7 days.
 - The parser is tuned to common English-language templates. Unusual emails end up in Needs review.
+
+What's done and what's next: [docs/ROADMAP.md](docs/ROADMAP.md).
