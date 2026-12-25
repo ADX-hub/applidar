@@ -8,7 +8,7 @@ import { isIgnoredByUser, type IgnoreRule } from './ignore.ts'
 import { findApplication, type AppRow } from './match.ts'
 import { PROVIDER_INFO, type ProviderName } from './providers.ts'
 import { emptySummary, type ReviewReason, type Summary } from './review.ts'
-import { parseSender, parseWithRules, sourceOf } from './rules.ts'
+import { parseSender, readEmail, sourceOf, type RulesResult } from './rules.ts'
 
 const COOLDOWN_MS = 2 * 60_000
 const BATCH = 20
@@ -206,7 +206,7 @@ async function runAiTasks(ctx: Ctx, deadline: number) {
     try {
       const msg = await gmailGet<GmailMessage>(ctx.token, `/messages/${id}?format=full&fields=id,threadId,internalDate,payload`)
       if (msg) { // null: deleted from Gmail, nothing to read
-        const email = toEmail(msg)
+        const { email } = readEmail(toEmail(msg))
         const out = parseAiOutput(await askAi(ctx, buildInput(email, new Date(Number(msg.internalDate)))), email)
         if (out.kind === 'match') {
           const source = sourceOf(email)
@@ -247,7 +247,8 @@ async function processOne(ctx: Ctx, row: Row) {
   const restored = row.review_reason === 'restored'
   let review: Record<string, unknown> = {}
   try {
-    const email = toEmail(msg)
+    const read = readEmail(toEmail(msg))
+    const { email } = read
     const rfc822 = { rfc822_message_id: email.messageId ?? null }
     review = {
       ...rfc822,
@@ -282,8 +283,8 @@ async function processOne(ctx: Ctx, row: Row) {
       ctx.result.matched++
     }
 
-    let rules = isIgnoredByUser(email, ctx.rules) ? { kind: 'ignore' as const } : parseWithRules(email)
-    if (rules.kind === 'ignore' && 'unlessKnownThread' in rules && rules.unlessKnownThread) {
+    let rules: RulesResult = isIgnoredByUser(email, ctx.rules) ? { kind: 'ignore' } : read.rules
+    if (rules.kind === 'ignore' && rules.unlessKnownThread) {
       const known = must(await admin.from('application_events').select('id').eq('user_id', userId)
         .eq('gmail_thread_id', msg.threadId).limit(1)) as unknown[]
       if (known.length) rules = { kind: 'unknown', company: null }

@@ -1,5 +1,6 @@
 import type { Email } from './extraction.ts'
 import type { IgnoreRule } from './ignore.ts'
+import { entities, htmlToText } from './html.ts'
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me'
 
@@ -67,26 +68,6 @@ export interface GmailMessage {
 const decode = (s: string) =>
   new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))
 
-const ENTITIES: Record<string, string> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', ndash: '–', mdash: '—', middot: '·',
-}
-const codePoint = (n: number) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '')
-const entities = (s: string) =>
-  s.replace(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (m, hex, dec, name) =>
-    hex ? codePoint(parseInt(hex, 16)) : dec ? codePoint(Number(dec)) : (ENTITIES[name.toLowerCase()] ?? m))
-
-/** Plain text for pattern matching only. The result is never rendered as HTML. */
-export function htmlToText(html: string) {
-  return entities(
-    html
-      .replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, ' ')
-      .replace(/<!--[\s\S]*?-->/g, ' ')
-      .replace(/\s+/g, ' ')
-      .replace(/<(br|\/p|\/div|\/tr|\/h\d|\/li|\/table)\b[^>]*>/gi, '\n')
-      .replace(/<[^>]*>/g, ' '),
-  )
-}
-
 const INVISIBLE = /​|‌|‍|‎|‏|⁠|﻿|­|͏/g
 const tidy = (s: string) =>
   s.replace(/\r/g, '').replace(INVISIBLE, '')
@@ -103,13 +84,15 @@ export function toEmail(msg: GmailMessage): Email {
   const header = (n: string) => msg.payload.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? ''
   const html = found['text/html'] ?? ''
   const plain = tidy(found['text/plain'] ?? '')
+  const fromHtml = tidy(htmlToText(html)).slice(0, 20_000)
   const links = [...html.matchAll(/href\s*=\s*["'](https?:[^"']+)["']/gi)]
     .map((m) => entities(m[1]))
     .concat(plain.match(/https?:\/\/[^\s<>)]+/g) ?? [])
   return {
     from: header('from'),
     subject: header('subject'),
-    text: (plain.length > 40 || !html ? plain : tidy(htmlToText(html))).slice(0, 20_000),
+    text: plain.length > 40 || !html ? plain.slice(0, 20_000) : fromHtml,
+    ...(plain.length > 40 && fromHtml && { htmlText: fromHtml }),
     links: links.slice(0, 100),
     messageId: header('message-id').replace(/^\s*<|>\s*$/g, '').slice(0, 998) || undefined,
   }

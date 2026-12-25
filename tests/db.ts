@@ -9,6 +9,18 @@ export const B = '00000000-0000-0000-0000-00000000000b'
  * With `before`, migrations from that file name on run only after `seed`, as on a live project with data.
  */
 export async function createDb(opts: { before?: string; seed?: (db: PGlite) => Promise<void> } = {}) {
+  if (opts.before || opts.seed) return buildDb(opts)
+  // Running all migrations takes over a second: do it once per test file, then give every test its own copy.
+  snapshot ??= buildDb({}).then(async (db) => {
+    const dump = await db.dumpDataDir('none')
+    await db.close()
+    return dump
+  })
+  return new PGlite({ loadDataDir: await snapshot })
+}
+let snapshot: Promise<Blob> | undefined
+
+async function buildDb(opts: { before?: string; seed?: (db: PGlite) => Promise<void> }) {
   const db = new PGlite()
   await db.exec(`
     create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;

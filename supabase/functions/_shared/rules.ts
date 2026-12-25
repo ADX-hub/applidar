@@ -70,9 +70,9 @@ const ACK =
 const REJECT =
   /\bnot (be )?(moving|proceeding|progressing|move|proceed|progress) (forward|ahead|further|with)|decided (not to (move|proceed|progress|pursue|continue)|to (move|go|proceed) (forward|ahead) with (other|another))|not been (selected|shortlisted|successful)|(was|were) not (selected|shortlisted|successful)|no longer (under|in|being) consider|regret to inform|unable to (offer you|move forward|progress)/i
 const REJECT_WEAK = /with (other|another) (candidate|applicant)s?|decided not to/i
-// The employer filled or removed the job: not a rejection of the user.
+// The employer filled or removed the job, or let the application expire: not a rejection of the user.
 const CLOSED =
-  /position (has been |was |is )?(already )?(filled|closed)|(job|position|posting|role|opening|requisition|vacancy) (you applied (to|for) )?(is |has been |was )?(now )?(no longer (available|open|active)|filled|closed|cancelled|canceled|withdrawn|removed|put on hold)|(recruiter|employer|company|hiring team) (has )?(removed|closed|withdrawn) (this|the) (job|position|posting|opening)|no longer accepting applications/i
+  /position (has been |was |is )?(already )?(filled|closed)|(job|position|posting|role|opening|requisition|vacancy) (you applied (to|for) )?(is |has been |was )?(now )?(no longer (available|open|active)|filled|closed|cancelled|canceled|withdrawn|removed|put on hold)|(recruiter|employer|company|hiring team) (has )?(removed|closed|withdrawn) (this|the) (job|position|posting|opening)|no longer accepting applications|your applications?(?: (?:to|for|at|with) (?:(?!\bnot\b|\blink\b|\bsession\b)[^\n]){1,120}?)? (?:(?:has|have|is|was) )?(?:now |already )?expired\b/i
 const INTERVIEW =
   /invit(e|ing|ation)\b[^.\n]{0,40}\binterview\b|schedule (an|your|the) (\w+ ){0,3}interview|interview (has been |is )?(scheduled|confirmed|invitation)|complete (your|the) (\w+ ){0,2}interview/i
 const ASSESS =
@@ -160,7 +160,7 @@ function findNames(email: Email) {
 
 /** Job boards repeat a "title / company / location" block. Read the line above the company. */
 function titleFromBlock(text: string, company: string) {
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
+  const lines = text.split('\n').map((l) => l.trim()).filter((l) => l && !/^<?https?:\S*$/.test(l)) // links stand between them
   const i = lines.findIndex((l, n) =>
     n > 0 && (l === company || l.startsWith(`${company} · `) || l.startsWith(`${company} - `)))
   const t = i > 0 ? lines[i - 1] : ''
@@ -261,7 +261,7 @@ function companyBelowTitle(text: string, title: string) {
 
 export type RulesResult =
   | { kind: 'match'; data: Extraction }
-  | { kind: 'ignore'; unlessKnownThread?: boolean }
+  | { kind: 'ignore'; unlessKnownThread?: boolean; noSignal?: boolean }
   | { kind: 'unknown'; company: string | null }
 
 export function parseWithRules(email: Email): RulesResult {
@@ -274,7 +274,7 @@ export function parseWithRules(email: Email): RulesResult {
   if (NOISE_SENDERS.test(domain)) return { kind: 'ignore' }
   if (SUMMARY.test(email.subject)) return { kind: 'ignore' }
   if (!confirm && NOISE.test(email.subject)) return { kind: 'ignore' }
-  if (!JOB_SIGNAL.test(all)) return { kind: 'ignore' }
+  if (!JOB_SIGNAL.test(all)) return { kind: 'ignore', noSignal: true }
   if (!confirm && WALK_IN.test(email.subject)) return { kind: 'ignore', unlessKnownThread: true }
 
   // Decide the status, remembering the rule and phrase for "Why?".
@@ -310,6 +310,11 @@ export function parseWithRules(email: Email): RulesResult {
   let company = names.company
     ?? (platform?.kind === 'ats' ? companyFromAtsSender(email.from) : platform ? null : companyFromSiteSender(email.from))
   let title = names.title
+  if (platform?.name === 'Wellfound') {
+    // One email can list several expired applications: the user decides.
+    if ((body.match(/^\s*expired, applied/gim)?.length ?? 0) > 1) return { kind: 'unknown', company: null }
+    company = clean(/^an update from ([^\n]{2,80})/i.exec(email.subject)?.[1], 80) ?? company
+  }
 
   // Indeed: an email about one named role is an application, unless it is an alert (filtered above).
   if (platform?.name === 'Indeed' && (type === null || type === 'applied' || type === 'acknowledged')) {
@@ -351,4 +356,29 @@ export function parseWithRules(email: Email): RulesResult {
       ...(roles.length > 1 && { roles }),
     },
   }
+}
+
+/**
+ * Reads the plain-text part, and the HTML part too when the plain one lacks the company or the role (Indeed names
+ * the employer only in the HTML). Returns the rules' result and the version of the email the AI should get, if any.
+ */
+export function readEmail(email: Email): { rules: RulesResult; email: Email } {
+  const rules = parseWithRules(email)
+  if (!email.htmlText || (rules.kind === 'match' && rules.data.job_title)) return { rules, email }
+  const html: Email = { ...email, text: email.htmlText }
+  const second = parseWithRules(html)
+  if (rules.kind === 'ignore') {
+    // "Please view this email in a browser": only a clear result from the HTML counts.
+    return rules.noSignal && second.kind === 'match' ? { rules: second, email: html } : { rules, email }
+  }
+  const richer = html.text.length > email.text.length ? html : email
+  if (rules.kind === 'unknown') return second.kind === 'match' ? { rules: second, email: html } : { rules, email: richer }
+  // The plain text gave everything but the role: take only that, and only for the same company.
+  const inBody = findNames({ ...html, subject: '' }) // the subject alone may have named the company
+  const found = second.kind === 'match' && second.data.job_title && !second.data.roles
+    ? { title: second.data.job_title, company: second.data.company } : inBody
+  if (found.title && found.company && !rules.data.roles && squash(found.company) === squash(rules.data.company)) {
+    return { rules: { kind: 'match', data: { ...rules.data, job_title: found.title } }, email: html }
+  }
+  return { rules, email: richer }
 }
