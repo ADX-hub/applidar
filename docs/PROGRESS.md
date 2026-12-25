@@ -71,7 +71,9 @@ Every commit is checked against a private list of names by `.git/hooks/commit-ms
 3. [user] Put the publishable key in `.env.local`; create own account in dashboard > Authentication > Users (auto-confirm).
 4. [user] Check the Google Web client has the redirect URI `http://localhost:5173/oauth/google`.
 5. Test for real (next): RLS with two users, connect, sync, disconnect, AI key, `select public.run_daily_sync()`. Tune `_shared/rules.ts` to real email templates.
-6. Deploy: [user] `npx wrangler login`, then `npm run build` and `npx wrangler pages deploy dist --project-name jobtrail`. Then `npm run setup:project https://<name>.pages.dev`, add `https://<name>.pages.dev/oauth/google` as a redirect URI, and change `site_url` in `supabase/config.jsonc`.
+6. Frontend live since 2026-12-26: https://jobtrail-adx.pages.dev (Cloudflare Pages project `jobtrail-adx`). Allowed origins: this address and `http://localhost:5173`. Tested logged out, on desktop and phone size: demo makes no calls to Supabase, direct links and refresh work, security headers are sent.
+   - Deploy again: `npm run build`, then `npx wrangler pages deploy dist --project-name jobtrail-adx --branch main`. Pushing to GitHub does not deploy.
+   - [user] Add `https://jobtrail-adx.pages.dev/oauth/google` as a redirect URI in the Google Web client. Then test login and Connect Gmail on the live site.
 
 ## After publishing
 - Chrome button: when I click it, the open job page is saved to JobTrail. Not started; don't build before v1 is published.

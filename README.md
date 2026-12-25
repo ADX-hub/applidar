@@ -4,7 +4,7 @@ Tracks your job applications from your Gmail, so you don't have to keep a spread
 
 JobTrail reads only job-related emails (application confirmations, rejections, interview and assessment invites) with read-only Gmail access. It turns them into a dashboard of applications and their status history. Built-in rules handle the common templates. An optional AI model that you bring your own key for handles the rest. Anything still unclear goes to a review list for you to decide.
 
-**[Try the demo →](https://jobtrail.pages.dev/?demo)** It uses fictional sample data, needs no account, and saves nothing.
+**[Try the demo →](https://jobtrail-adx.pages.dev/?demo)** It uses fictional sample data, needs no account, and saves nothing.
 
 Built with [Claude Code](https://claude.com/claude-code).
 

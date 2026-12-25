@@ -42,7 +42,7 @@ const SAMPLE: [string, string, string, string, number, number, string | null, st
   ['Glasswing Media', 'Content Engineer', 'Indeed', 'applied', 10, 10, 'Mumbai', 'hybrid'],
 ]
 const DEFAULT_PLATFORMS = ['LinkedIn', 'Naukri', 'Indeed', 'HiRist', 'Wellfound', 'Instahyre', 'Foundit', 'Company website',
-  'TavoLingo', 'Referral', 'Other']
+  'Referral', 'Other']
 const REASON: Record<string, string> = {
   acknowledged: 'Rule "application confirmation": "Thank you for applying"', applied: 'Rule "application confirmation": "application was sent"',
   rejected: 'Rule "rejection": "not moving forward"', interview: 'Rule "interview invitation": "invite you to an interview"',

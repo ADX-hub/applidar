@@ -6,6 +6,7 @@ import { demo, exitDemo, supabase } from './lib/supabase'
 import ApplicationDetail from './pages/ApplicationDetail'
 import Dashboard from './pages/Dashboard'
 import GoogleCallback from './pages/GoogleCallback'
+import Landing from './pages/Landing'
 import Login from './pages/Login'
 import Settings from './pages/Settings'
 
@@ -43,7 +44,8 @@ function Notice() {
 export default function App() {
   const { session, loading } = useAuth()
   if (loading) return <div className="mx-auto max-w-6xl p-4 pt-20"><ListSkeleton /></div>
-  if (!session) return <Login />
+  // A direct link to a page asks for the login and then opens that page.
+  if (!session) return window.location.pathname === '/' ? <Landing /> : <Login />
   return (
     <BrowserRouter>
       {demo && (
