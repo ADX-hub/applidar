@@ -8,6 +8,9 @@ import { findApplication, type AppRow } from '../supabase/functions/_shared/matc
 import { findRoles, parseWithRules } from '../supabase/functions/_shared/rules.ts'
 import * as f from './fixtures.ts'
 
+// A user's platform list. Only the invented one is not known by its address.
+const OWN = ['Company website', 'LinkedIn', 'Naukri', 'Other', 'Referral', 'TavoLingo'].map((name) => ({ name, aliases: [] }))
+
 test.each([
   ['linkedin', f.linkedin, 'applied', 'Acme Corp', 'Data Analyst', 'LinkedIn', null],
   ['linkedin rejection', f.linkedinRejected, 'rejected', 'Acme Corp', 'Data Analyst', 'LinkedIn', null],
@@ -37,7 +40,7 @@ test.each([
   ['Indeed "you applied"', f.indeedYouApplied, 'applied', 'Initech', 'Experienced IT professionals', 'Indeed', null],
   ['"complete your interview"', f.completeInterview, 'interview', 'Globex', 'Analyst', 'Company website', null],
 ])('rules: %s', (_n, email, event_type, company, job_title, platform, ats) => {
-  expect(parseWithRules(email)).toMatchObject({ kind: 'match', data: { event_type, company, job_title, platform, ats } })
+  expect(parseWithRules(email, OWN)).toMatchObject({ kind: 'match', data: { event_type, company, job_title, platform, ats } })
 })
 
 test.each([

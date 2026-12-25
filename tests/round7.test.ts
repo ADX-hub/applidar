@@ -118,6 +118,31 @@ describe('course and interview-preparation adverts', () => {
   ])('still read: %s', (_n, email, event_type) => expect(readEmail(email).rules).toMatchObject({ kind: 'match', data: { event_type } }))
 })
 
+describe('platforms from the user\'s own list', () => {
+  const own = (...names: string[]) => names.map((name) => ({ name, aliases: [] as string[] }))
+  const tavo = (text: string, subject = 'Tavo Data - Next Steps on your application', from = 'Tavolingo <no-reply@hire.lever.co>') => mail(from, subject, text)
+  const HI = tavo('Hi Sam,\n\nWe have received your application for Quiz Writer.\n\nWarm regards,\nTalent Team\nTavo Data')
+  test('the sender\'s name decides, and the brand named twice is the employer', () => {
+    expect(parseWithRules(HI, own('TavoLingo'))).toMatchObject({ kind: 'match', data: { platform: 'TavoLingo', ats: 'Lever', company: 'Tavo Data' } })
+    expect(parseWithRules(HI, [{ name: 'Language jobs', aliases: ['tavolingo'] }])).toMatchObject({ data: { platform: 'Language jobs' } })
+  })
+  test('not on the list: the company\'s own website', () => {
+    for (const list of [[], own('Tavo'), own('Lingo'), own('Tavolingo Plus')]) expect(parseWithRules(HI, list)).toMatchObject({ data: { platform: 'Company website', company: 'Tavolingo' } })
+  })
+  test('one mention, or another word with the same start, is no employer', () => {
+    expect(parseWithRules(tavo('We have received your application for Quiz Writer.'), own('TavoLingo'))).toMatchObject({ data: { company: 'Tavolingo' } })
+    expect(parseWithRules(tavo('We have received your application for Quiz Writer. Taverna Data and Taverna Data.', 'Your application'), own('TavoLingo'))).toMatchObject({ data: { company: 'Tavolingo' } })
+  })
+  test('links count only as the page on a tracking system; job boards and general entries never match', () => {
+    const plain = mail('Otter Labs <no-reply@hire.lever.co>', 'Thank you for applying to Otter Labs', 'We have received your application for Quiz Writer.')
+    const at = (link: string, ...names: string[]) => { const r = parseWithRules({ ...plain, links: [link] }, own(...names)); return r.kind === 'match' && r.data.platform }
+    expect(at('https://jobs.lever.co/tavolingo/123', 'TavoLingo')).toBe('TavoLingo')
+    expect(at('https://www.tavolingo.example/tavolingo', 'TavoLingo')).toBe('Company website')
+    expect(at('https://jobs.lever.co/linkedin/1', 'LinkedIn')).toBe('Company website')
+    expect(parseWithRules(mail('Other <no-reply@hire.lever.co>', 'Your application to Otter Labs', 'We have received your application for Quiz Writer at Otter Labs.'), own('Other'))).toMatchObject({ data: { platform: 'Company website' } })
+  })
+})
+
 describe('a whole sync', () => {
   const HOUR = 3_600_000
   const mails: Record<string, { hoursAgo: number; from: string; subject: string; text: string }> = {}
@@ -164,6 +189,14 @@ describe('a whole sync', () => {
     mails.m3 = { hoursAgo: 30, from: FROM, subject: 'Your test', text: `${HEAD} Data Clerk.\n\nThank you for completing the assessment.` }
     await sync()
     expect(await states()).toEqual([{ kind: 'assessment', state: 'open' }])
+  })
+  test('each user\'s own platform list is used', async () => {
+    await db.query(`update platforms set name = 'Lingo Harbor' where name = 'TavoLingo'`)
+    mails.m1 = { hoursAgo: 5, from: 'Lingo Harbor <no-reply@hire.lever.co>', subject: 'Your application', text: 'We have received your application for Quiz Writer.' }
+    mails.m2 = { hoursAgo: 4, from: 'Tavolingo <no-reply@hire.lever.co>', subject: 'Your application', text: 'We have received your application for Quiz Writer.' }
+    await sync()
+    expect((await db.query('select company, platform, ats from applications order by company')).rows).toEqual([
+      { company: 'Lingo Harbor', platform: 'Lingo Harbor', ats: 'Lever' }, { company: 'Tavolingo', platform: 'Company website', ats: 'Lever' }])
   })
   test('adverts create nothing', async () => {
     ADVERTS.forEach(([, e], i) => { mails[`a${i}`] = { hoursAgo: 5, from: e.from, subject: e.subject, text: e.text } })

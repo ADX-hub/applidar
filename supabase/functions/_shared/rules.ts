@@ -26,8 +26,6 @@ const PLATFORMS: [RegExp, string, 'board' | 'ats'][] = [
   [/(^|\.)icims\.com$/, 'iCIMS', 'ats'],
   [/(^|\.)taleo\.net$/, 'Taleo', 'ats'],
 ]
-// Hiring platforms that run their careers page on someone else's tracking system.
-const SITES: [RegExp, string][] = [[/tavolingo|tavo ?data/i, 'TavoLingo']]
 // Senders that only ever send content or marketing, never an application update.
 const NOISE_SENDERS = /(^|\.)(ambitionbox\.com|topresume\.com|codingninjas\.com)$/
 
@@ -48,11 +46,40 @@ export function platformOf(from: string) {
  * "Platform" is where the user applied. A tracking system (Lever, Workday…) on a company's careers page
  * is not a platform: the platform is the careers site, and the tracking system is kept separately.
  */
-export function sourceOf(email: Pick<Email, 'from' | 'links'>): { platform: string; ats: string | null; board: boolean } {
+export function sourceOf(email: Pick<Email, 'from' | 'links'>, mine: OwnPlatform[] = []): { platform: string; ats: string | null; board: boolean } {
   const p = platformOf(email.from)
   if (p?.kind === 'board') return { platform: p.name, ats: null, board: true }
-  const site = SITES.find(([re]) => re.test(email.from) || email.links.some((l) => re.test(l)))
-  return { platform: site?.[1] ?? 'Company website', ats: p?.name ?? null, board: false }
+  return { platform: ownPlatform(email, mine)?.name ?? 'Company website', ats: p?.name ?? null, board: false }
+}
+
+/** One entry of the user's own platform list. Aliases are its earlier names. */
+export interface OwnPlatform { name: string; aliases: string[] }
+const NOT_A_SENDER = /^(company website|referral|other)$/i
+
+/**
+ * Some platforms write through a tracking system. The user's own list says which: the sender's name, or the
+ * page on the tracking system that the email links to, must be exactly a name on that list.
+ */
+function ownPlatform(email: Pick<Email, 'from' | 'links'>, mine: OwnPlatform[]) {
+  const pages = email.links.flatMap((l) => {
+    const url = URL.canParse(l) ? new URL(l) : null
+    return url && PLATFORMS.some(([re, , kind]) => kind === 'ats' && re.test(url.hostname)) ? [squash(url.pathname.split('/')[1] ?? '')] : []
+  })
+  const seen = [squash(parseSender(email.from).name), ...pages].filter((s) => s.length >= 4)
+  return mine.find((p) => !NOT_A_SENDER.test(p.name) && !PLATFORMS.some(([, name]) => name === p.name)
+    && [p.name, ...p.aliases].some((n) => seen.includes(squash(n))))
+}
+
+/** A platform can hire under a brand that shares the start of its name ("Tavo Data" of TavoLingo). Named twice or more, it is the employer. */
+function brandOf(platform: string, text: string) {
+  const count = new Map<string, number>()
+  for (const [, first, second] of text.matchAll(/\b(\p{Lu}\p{L}{3,})(?=\s(\p{Lu}\p{L}+))/gu)) {
+    if (first.length < platform.length && squash(platform).startsWith(first.toLowerCase())) {
+      count.set(`${first} ${second}`, (count.get(`${first} ${second}`) ?? 0) + 1)
+    }
+  }
+  const [brand, times] = [...count].sort((a, b) => b[1] - a[1])[0] ?? ['', 0]
+  return times > 1 ? brand : null
 }
 
 const NOISE =
@@ -385,10 +412,10 @@ function courseAdvert(email: Email): 'advert' | 'unsure' | null {
   return genuine ? 'unsure' : 'advert'
 }
 
-export function parseWithRules(email: Email): RulesResult {
+export function parseWithRules(email: Email, mine: OwnPlatform[] = []): RulesResult {
   const { domain } = parseSender(email.from)
   const platform = platformOf(email.from)
-  const source = sourceOf(email)
+  const source = sourceOf(email, mine)
   const body = email.text.slice(0, 6000)
   const all = `${email.subject}\n\n${body}`
   const confirm = CONFIRM_SUBJECT.test(email.subject)
@@ -448,8 +475,9 @@ export function parseWithRules(email: Email): RulesResult {
     const m = /^unpublished job notification\s*[-–]\s*(.+?)\s+[-–]\s+(.+)$/i.exec(email.subject)
     if (m) [company, title] = [clean(m[1], 80) ?? company, clean(m[2], 120, true) ?? title]
   }
-  if (source.platform === 'TavoLingo') {
-    if (/tavo ?data/i.test(all)) company = 'Tavo Data'
+  const own = platform?.kind === 'board' ? undefined : ownPlatform(email, mine)
+  if (own) {
+    company = brandOf(own.name, all) ?? company
     // "Project name - Role"
     const [project, ...role] = title?.split(/\s[-–—]\s/) ?? []
     if (role.length && !ROLE.test(project) && ROLE.test(role.join(' - '))) title = role.join(' - ')
@@ -509,11 +537,11 @@ export function parseWithRules(email: Email): RulesResult {
  * Reads the plain-text part, and the HTML part too when the plain one lacks the company or the role (Indeed names
  * the employer only in the HTML). Returns the rules' result and the version of the email the AI should get, if any.
  */
-export function readEmail(email: Email): { rules: RulesResult; email: Email } {
-  const rules = parseWithRules(email)
+export function readEmail(email: Email, mine: OwnPlatform[] = []): { rules: RulesResult; email: Email } {
+  const rules = parseWithRules(email, mine)
   if (!email.htmlText || (rules.kind === 'match' && rules.data.job_title)) return { rules, email }
   const html: Email = { ...email, text: email.htmlText }
-  const second = parseWithRules(html)
+  const second = parseWithRules(html, mine)
   if (rules.kind === 'ignore') {
     // "Please view this email in a browser": only a clear result from the HTML counts.
     return rules.noSignal && second.kind === 'match' ? { rules: second, email: html } : { rules, email }

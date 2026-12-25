@@ -60,6 +60,8 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - An email that confirms a handed-in assessment or interview marks the open deadline as done (`findSubmission` in `_shared/deadlines.ts`). Not when it is unsure which application is meant, and not again after the user reopened it.
 - Course and interview-preparation adverts are ignored before anything else reads them. One that also mentions an application goes to Needs review and is never sent to the AI.
 
+- Platforms that write through a tracking system are recognised by the user's own platform list (`ownPlatform` in `_shared/rules.ts`): the sender's name, or the page on the tracking system, must be exactly a name on it. No such name is in the code.
+
 2026-12-26: the app is called Applidar now (was JobTrail). Internal names that stayed: the Supabase project and its `project_id`, database settings (`jobtrail.from_email`), cron jobs `jobtrail-daily-sync` and `jobtrail-cleanup`, old migrations, the local folder, `~/.jobtrail`, the temp folder prefix in `scripts/lib.mjs`, and the browser key `jobtrail-demo`.
 
 Demo: deadlines are made in India time together with their quoted words, and shown in India time (`tests/demo.test.ts` reads each quote with the real deadline reader). Demo emails open nothing. Screenshots for the landing page are in `src/assets`; retake them when the dashboard changes.
@@ -68,7 +70,7 @@ Deployed 2026-12-26: site to https://applidar.pages.dev and the four functions; 
 
 Link previews: Open Graph and Twitter tags in `index.html`, picture `public/og.png` (1200×630, made from the demo dashboard). They name the full address, so change them when the address changes. LinkedIn keeps an old card for some days; its Post Inspector refreshes it.
 
-Next: decide on the findings of the check before making the repo public (2026-12-26).
+Next: the user decides when to make the repo public, and about a licence.
 
 ## Private data and git
 2026-12-26: the history was rewritten before the first GitHub push. Real employer names, close copies of email wording, job IDs and distinctive job titles were replaced with invented ones in every commit. Dates, messages and order are unchanged; commit IDs are new.

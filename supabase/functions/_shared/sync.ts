@@ -9,7 +9,7 @@ import { isIgnoredByUser, type IgnoreRule } from './ignore.ts'
 import { employerFor, findApplication, type AppRow } from './match.ts'
 import { PROVIDER_INFO, type ProviderName } from './providers.ts'
 import { emptySummary, type ReviewReason, type Summary } from './review.ts'
-import { parseSender, readEmail, sourceOf, type RulesResult } from './rules.ts'
+import { parseSender, readEmail, sourceOf, type OwnPlatform, type RulesResult } from './rules.ts'
 
 const COOLDOWN_MS = 2 * 60_000
 const BATCH = 20
@@ -49,6 +49,8 @@ interface Ctx {
   resumes: boolean
   stop: boolean
   rules: IgnoreRule[]
+  /** The user's own platform list. */
+  platforms: OwnPlatform[]
   /** For times written without a time zone. */
   zone: string
   result: SyncResult
@@ -141,7 +143,7 @@ async function saveEvent(ctx: Ctx, msg: GmailMessage, email: Email, data: Extrac
       p_thread_id: msg.threadId,
       p_event_at: eventAt.toISOString(),
       p_application_id: match.id,
-      p_data: { ...one, board: sourceOf(email).board },
+      p_data: { ...one, board: sourceOf(email, ctx.platforms).board },
       p_source: source,
       p_hold: match.hold || needsHold(one),
       p_part: part,
@@ -242,10 +244,10 @@ async function runAiTasks(ctx: Ctx, deadline: number) {
     try {
       const msg = await gmailGet<GmailMessage>(ctx.token, `/messages/${id}?format=full&fields=id,threadId,internalDate,payload`)
       if (msg) { // null: deleted from Gmail, nothing to read
-        const { email } = readEmail(toEmail(msg))
+        const { email } = readEmail(toEmail(msg), ctx.platforms)
         const out = parseAiOutput(await askAi(ctx, buildInput(email, new Date(Number(msg.internalDate)))), email)
         if (out.kind === 'match') {
-          const source = sourceOf(email)
+          const source = sourceOf(email, ctx.platforms)
           const platform = source.board ? source.platform : out.platform ?? (source.ats ? source.platform : null)
           const args = { p_user: userId, p_message_id: id, p_data: { ...out.data, platform } }
           if (row.ai_task === 'fill') ctx.result.filled += must(await admin.rpc('ai_fill', args)) as number
@@ -283,7 +285,7 @@ async function processOne(ctx: Ctx, row: Row) {
   const restored = row.review_reason === 'restored'
   let review: Record<string, unknown> = {}
   try {
-    const read = readEmail(toEmail(msg))
+    const read = readEmail(toEmail(msg), ctx.platforms)
     const { email } = read
     const rfc822 = { rfc822_message_id: email.messageId ?? null }
     review = {
@@ -334,7 +336,7 @@ async function processOne(ctx: Ctx, row: Row) {
       const company = employerFor(near, rules.title, at)
       if (company) {
         rules = { kind: 'match', data: { event_type: 'applied', company, job_title: rules.title, location: null, work_mode: null,
-          requisition_id: null, recruiter_name: null, recruiter_email: null, job_url: null, ...sourceOf(email), confidence: 0.9,
+          requisition_id: null, recruiter_name: null, recruiter_email: null, job_url: null, ...sourceOf(email, ctx.platforms), confidence: 0.9,
           reason: 'Rule "same job": the employer confirmed this role within 30 minutes' } }
       }
     }
@@ -346,7 +348,7 @@ async function processOne(ctx: Ctx, row: Row) {
     else {
       const out = parseAiOutput(await askAi(ctx, buildInput(email, new Date(Number(msg.internalDate)))), email)
       if (out.kind === 'match') {
-        await saved({ ...out.data, ...sourceOf(email), job_url: null, reason: aiReason(ctx.ai, out) }, 'ai')
+        await saved({ ...out.data, ...sourceOf(email, ctx.platforms), job_url: null, reason: aiReason(ctx.ai, out) }, 'ai')
       }
       else if (out.kind === 'ignore') await noise(true)
       else await unclear(rules.company ?? out.company ?? null, out.why)
@@ -424,6 +426,7 @@ export async function syncUser(
       refresh_token: await decrypt(conn.refresh_token_enc, env('TOKEN_ENCRYPTION_KEY'), userId, 'google'),
     })
     const rules = must(await admin.from('ignore_rules').select('sender, subject_contains').eq('user_id', userId)) as IgnoreRule[]
+    const platforms = must(await admin.from('platforms').select('name, aliases').eq('user_id', userId).order('name')) as OwnPlatform[]
 
     if (rescan && opts.start) {
       must(await admin.from('processed_messages').update({ rescan: true })
@@ -445,7 +448,7 @@ export async function syncUser(
 
     const ctx: Ctx = {
       admin, userId, token, rescan, ai: await loadAi(admin, userId), aiPaused: false, pausedFor: 'ai_waiting',
-      waitUntil: startedAt + AI_WAIT_MS, resumes: trigger === 'manual', stop: false, rules, zone: profile?.time_zone ?? DEFAULT_ZONE, result,
+      waitUntil: startedAt + AI_WAIT_MS, resumes: trigger === 'manual', stop: false, rules, platforms, zone: profile?.time_zone ?? DEFAULT_ZONE, result,
     }
     while (Date.now() < deadline && !ctx.stop) {
       // Gmail ids grow over time, so this is roughly oldest first.
