@@ -57,10 +57,9 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
-## REQUIRED before the first GitHub push
-The local history still holds real employer names, job titles, email phrases and two job IDs in old commits. Don't push until this is done, with the user's go-ahead:
-1. Rewrite the history to remove them (names: `node scripts/check-names.mjs --history` lists the files; titles, phrases and job IDs: `tests/reading.test.ts` and `_shared/rules.ts` as they were in `886c132`).
-2. Run `node scripts/check-names.mjs --history` again: it must find nothing.
+## Private data and git
+2026-12-26: the history was rewritten before the first GitHub push. Real employer names, close copies of email wording, job IDs and distinctive job titles were replaced with invented ones in every commit. Dates, messages and order are unchanged; commit IDs are new.
+Check again at any time: `node scripts/check-names.mjs --history` must find nothing.
 
 Every commit is checked against a private list of names by `.git/hooks/commit-msg` (runs `scripts/check-names.mjs`). The list is `~/.jobtrail/employer-names.txt`, outside the repo; add new employers to it. In a fresh clone the hook must be installed again:
 `printf '#!/bin/sh\nexec node scripts/check-names.mjs "$1"\n' > .git/hooks/commit-msg`
