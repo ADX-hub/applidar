@@ -45,7 +45,7 @@ React + TypeScript + Vite and Tailwind CSS on Cloudflare Pages. The backend is S
 
 ## Run it locally
 
-Requirements: Node 20+, Deno (for `check:functions`), a Supabase project and a Google Cloud OAuth client.
+Requirements: Node 24+, Deno (for `check:functions`), a Supabase project and a Google Cloud OAuth client.
 
 ```bash
 npm install
@@ -64,11 +64,13 @@ To try the UI without a backend, open http://localhost:5173/?demo.
 
 ### Backend setup (once)
 
-1. Create a Supabase project and link it: `npx supabase link`.
+1. Create a Supabase project, then `npx supabase login` and `npx supabase link`.
 2. Apply the schema and auth config: `npx supabase db push --remote` and `npx supabase config push`.
-3. Generate the encryption key and server secrets: `npm run setup:project <app URL>`.
-4. In Google Cloud, enable the Gmail API, create a Web OAuth client with the redirect URI `<app URL>/oauth/google`, then run `npm run secrets:google`.
+3. Generate the encryption key and set the allowed addresses: `npm run setup:project`. This allows `http://localhost:5173`. For a published site, add its address: `npm run setup:project https://your-app.pages.dev`.
+4. In Google Cloud, enable the Gmail API, set up the consent screen with the `gmail.readonly` scope and yourself as a test user, and create a Web OAuth client. Its redirect URIs are `http://localhost:5173/oauth/google` and `https://your-app.pages.dev/oauth/google`. Then run `npm run secrets:google`.
 5. Deploy the Edge Functions: `npx supabase functions deploy --use-api`.
+6. Sign-ups are off, so create your account in the Supabase dashboard under Authentication > Users, with "Auto Confirm User" on.
+7. To publish the frontend, run `npm run build` and upload `dist/` to a static host. For Cloudflare Pages: `npx wrangler pages deploy dist --project-name your-app`. The link-preview tags in `index.html` name this site's address, so change them to yours.
 
 Secrets go in Supabase secrets, never in `.env.local` or the repo. The design behind this is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

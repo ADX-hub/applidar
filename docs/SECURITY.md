@@ -8,7 +8,7 @@
 - AI modes: the default sends only unclear emails. "Fill gaps" can write only empty or unconfirmed low-confidence fields, never typed ones or the status. "Check everything" can only write suggestions; both limits are enforced in the database functions, not by the model.
 - OpenRouter: only free models are accepted, and each request asks for hosts that don't store or train on the data.
 - Emails the AI ignored keep sender domain, date and Message-ID so they can be restored; review reasons are fixed codes, never the AI's answer.
-- A deadline keeps its time and the few words it was read from (at most 120 characters). Only the user marks it Done or Missed.
+- A deadline keeps its time and the few words it was read from (at most 120 characters). The user marks it Done or Missed; an email confirming that the work was handed in marks it Done too, so a fake one could.
 - No email bodies or subjects stored; no tokens, bodies or AI output logged. Sign-ups disabled. CORS allowlist, CSP.
 
 ## Remaining risks

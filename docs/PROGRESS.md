@@ -51,7 +51,7 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 2026-12-26: speed, deadlines and the 3-hour sync built and deployed: migrations `20261226000001_my_counts.sql`, `20261226000002_deadlines.sql` and `20261226000003_three_hour_sync_cron.sql` pushed, 4 functions redeployed.
 - Checked live: applications, events, messages and pairs identical before and after (count and hash); functions return 401 without a login or with an invalid one and 403 from another origin; `scheduled-sync` 401 without the secret; `deadlines` and `my_counts` refuse access without a login; the schedule is `30 1-22/3 * * *`.
 - Speed: one shared store (`src/lib/store.ts`, TanStack Query). Changes show at once and are undone with a message if saving fails. Production build, old and new measured in turns against a stand-in server (200 ms per request, a long list, half processor speed): first load 21 requests -> 10, Settings 25 -> 2, back to Applications 421 -> 81 ms and no "Loading", star 582 -> 66 ms.
-- Deadlines: `_shared/deadlines.ts` reads them with fixed rules, no AI. Table `deadlines`: one per application and kind, a reminder email moves it, only the user marks Done or Missed. Shown under "Action needed". Tested on invented emails only; older emails get theirs with a re-scan.
+- Deadlines: `_shared/deadlines.ts` reads them with fixed rules, no AI. Table `deadlines`: one per application and kind, a reminder email moves it, the user marks Done or Missed, and an email confirming it was handed in marks it Done. Shown under "Action needed". Tested on invented emails only; older emails get theirs with a re-scan.
 - Times without a zone use `profiles.time_zone` (default Asia/Kolkata, Settings).
 - "Add to Google Calendar" on each deadline: a plain link with the event filled in. No calendar access.
 
@@ -68,7 +68,7 @@ Deployed 2026-12-26: site to https://applidar.pages.dev and the four functions; 
 
 Link previews: Open Graph and Twitter tags in `index.html`, picture `public/og.png` (1200×630, made from the demo dashboard). They name the full address, so change them when the address changes. LinkedIn keeps an old card for some days; its Post Inspector refreshes it.
 
-**Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
+Next: decide on the findings of the check before making the repo public (2026-12-26).
 
 ## Private data and git
 2026-12-26: the history was rewritten before the first GitHub push. Real employer names, close copies of email wording, job IDs and distinctive job titles were replaced with invented ones in every commit. Dates, messages and order are unchanged; commit IDs are new.
@@ -84,9 +84,9 @@ Every commit is checked against a private list of names by `.git/hooks/commit-ms
 3. [user] Put the publishable key in `.env.local`; create own account in dashboard > Authentication > Users (auto-confirm).
 4. [user] Check the Google Web client has the redirect URI `http://localhost:5173/oauth/google`.
 5. Test for real (next): RLS with two users, connect, sync, disconnect, AI key, `select public.run_daily_sync()`. Tune `_shared/rules.ts` to real email templates.
-6. Frontend: https://applidar.pages.dev (Cloudflare Pages project `applidar`). The first address, https://jobtrail-adx.pages.dev (project `jobtrail-adx`), keeps working for now. Allowed origins: both and `http://localhost:5173`, set with `npm run setup:project https://applidar.pages.dev https://jobtrail-adx.pages.dev` (always give all of them).
+6. Frontend: https://applidar.pages.dev (Cloudflare Pages project `applidar`). Allowed origins: this address and `http://localhost:5173`, set with `npm run setup:project https://applidar.pages.dev`. The first Pages project (`jobtrail-adx`) was deleted on 2026-12-26.
    - Deploy again: `npm run build`, then `npx wrangler pages deploy dist --project-name applidar --branch main`. Pushing to GitHub does not deploy.
-   - [user] Add `https://applidar.pages.dev/oauth/google` as a redirect URI in the Google Web client. Then test login and Connect Gmail on the live site.
+   - Login, Connect Gmail and Sync now work there (checked by the user, 2026-12-26).
 
 ## After publishing
 - Chrome button: when I click it, the open job page is saved to Applidar. Not started; don't build before v1 is published.
