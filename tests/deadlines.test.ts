@@ -1,8 +1,10 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { findDeadlines } from '../supabase/functions/_shared/deadlines.ts'
 import type { EventType } from '../supabase/functions/_shared/extraction.ts'
 import type { Application, Deadline } from '../src/lib/data'
-import { actionItems, duration, urgent } from '../src/lib/deadlines'
+import { actionItems, calendarLink, duration, urgent } from '../src/lib/deadlines'
+
+vi.mock('../src/lib/supabase', () => ({ supabase: {} })) // needs a browser
 
 // Invented sentences. The email is sent on Thursday 10 December 2026, 15:30 in India (10:00 UTC).
 const SENT = new Date('2026-12-10T10:00:00Z')
@@ -103,4 +105,21 @@ describe('Action needed', () => {
   })
   test('time left in words', () => expect([53 * 60, 24 * 60, 310, 60, 8].map((m) => duration(m * 60_000)))
     .toEqual(['2 days 5 h', '1 day', '5 h 10 min', '1 h', '8 min']))
+})
+
+describe('Add to Google Calendar', () => {
+  const d = { id: '1', application_id: 'a', kind: 'assessment', due_at: '2026-12-14T18:29:00+00:00', phrase: 'by 14 Dec', state: 'open',
+    gmail_message_id: 'g1', rfc822_message_id: 'x+1@mail.example' } as Deadline
+  test('a filled-in event that ends at the deadline', () => {
+    const url = new URL(calendarLink(d, 'Otter & Finch #1', 'me@example.com'))
+    expect(url.origin + url.pathname).toBe('https://calendar.google.com/calendar/render')
+    expect(url.searchParams.get('action')).toBe('TEMPLATE')
+    expect(url.searchParams.get('text')).toBe('Otter & Finch #1: Complete the assessment')
+    expect(url.searchParams.get('dates')).toBe('20261214T175900Z/20261214T182900Z')
+    const details = url.searchParams.get('details')!
+    expect(details).toMatch(/^Company: Otter & Finch #1\nTask: Complete the assessment\nDeadline: .+\nEmail: https:\/\/mail\.google\.com\//)
+    expect(details).toContain(encodeURIComponent('rfc822msgid:x+1@mail.example'))
+  })
+  test('an interview starts at its time', () =>
+    expect(new URL(calendarLink({ ...d, kind: 'interview' }, 'Otter')).searchParams.get('dates')).toBe('20261214T182900Z/20261214T192900Z'))
 })

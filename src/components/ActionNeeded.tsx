@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { formatDateTime, gmailLink, GMAIL_LINK_TITLE } from '../lib/data'
+import { formatDateTime } from '../lib/data'
 import { actionItems, duration, TODO, urgent, type Item } from '../lib/deadlines'
 import { fadeRows, markDeadline, Q } from '../lib/store'
+import DeadlineLinks from './DeadlineLinks'
 import { Button, Card } from './ui'
 
 /** What has a deadline, soonest first. One that has passed moves to "Missed?" and asks; nothing is decided for the user. */
@@ -37,8 +38,7 @@ export default function ActionNeeded() {
           ? <span className={`font-semibold tabular-nums ${urgent(left) ? 'text-red-700 dark:text-red-400' : ''}`}>{duration(left)} left</span>
           : <span className="text-muted tabular-nums">ended {duration(left)} ago</span>}
         <span className="flex flex-wrap gap-2">
-          <a className="rounded-md border border-line px-3 py-2 font-medium transition duration-150 hover:bg-bg active:scale-[0.97]"
-            href={gmailLink(d, email)} target="_blank" rel="noreferrer" title={GMAIL_LINK_TITLE}>Open email</a>
+          <DeadlineLinks deadline={d} company={app.company} email={email} />
           <Button onClick={() => mark(item, 'done')}>Done</Button>
           <Button variant="outline" onClick={() => mark(item, 'missed')}>Missed</Button>
         </span>

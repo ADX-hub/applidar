@@ -1,9 +1,27 @@
-import type { Application, Deadline } from './data'
+import { formatDateTime, gmailLink, type Application, type Deadline } from './data'
 
 const HOUR = 3_600_000
 const CLOSED = ['rejected', 'position_closed', 'withdrawn']
 export const TODO: Record<Deadline['kind'], string> = {
   assessment: 'Complete the assessment', interview: 'Attend the interview', reply: 'Reply or take the next step',
+}
+
+/**
+ * A Google Calendar page with the event filled in; the user saves it there. JobTrail has no access to the calendar.
+ * An interview starts at its time. Anything else ends at the deadline, so the half hour before it is blocked.
+ */
+export function calendarLink(d: Deadline, company: string, email?: string) {
+  const due = Date.parse(d.due_at)
+  const [start, end] = d.kind === 'interview' ? [due, due + HOUR] : [due - HOUR / 2, due]
+  const stamp = (t: number) => new Date(t).toISOString().replace(/[-:]|\.\d+/g, '')
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: `${company}: ${TODO[d.kind]}`,
+    dates: `${stamp(start)}/${stamp(end)}`,
+    details: `Company: ${company}\nTask: ${TODO[d.kind]}\n${d.kind === 'interview' ? 'Time' : 'Deadline'}: ${formatDateTime(d.due_at)}\nEmail: ${gmailLink(d, email)}`,
+    ...(email && { authuser: email }), // the same Google account as the email
+  })
+  return `https://calendar.google.com/calendar/render?${params}`
 }
 
 export interface Item { deadline: Deadline; app: Application; left: number }

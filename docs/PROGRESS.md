@@ -48,12 +48,12 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - Decided: Naukri summary emails stay skipped. They say several jobs but name only one.
 - Next: see 2026-12-26 below. Then, when the user says so, "Learn from my corrections" (`docs/learned-rules-design.md`).
 
-2026-12-26: speed, deadlines and the 3-hour sync built. **Migrations not pushed and functions not deployed yet** (waiting for the user's go-ahead):
-`20261226000001_my_counts.sql`, `20261226000002_deadlines.sql`, `20261226000003_three_hour_sync_cron.sql`. Until then, with the new frontend, the profile settings (AI mode, auto-merge, no-response days, time zone) don't load and Action needed stays empty.
+2026-12-26: speed, deadlines and the 3-hour sync built and deployed: migrations `20261226000001_my_counts.sql`, `20261226000002_deadlines.sql` and `20261226000003_three_hour_sync_cron.sql` pushed, 4 functions redeployed.
+- Checked live: applications, events, messages and pairs identical before and after (count and hash); functions return 401 without a login or with an invalid one and 403 from another origin; `scheduled-sync` 401 without the secret; `deadlines` and `my_counts` refuse access without a login; the schedule is `30 1-22/3 * * *`.
 - Speed: one shared store (`src/lib/store.ts`, TanStack Query). Changes show at once and are undone with a message if saving fails. Production build, old and new measured in turns against a stand-in server (200 ms per request, a long list, half processor speed): first load 21 requests -> 10, Settings 25 -> 2, back to Applications 421 -> 81 ms and no "Loading", star 582 -> 66 ms.
 - Deadlines: `_shared/deadlines.ts` reads them with fixed rules, no AI. Table `deadlines`: one per application and kind, a reminder email moves it, only the user marks Done or Missed. Shown under "Action needed". Tested on invented emails only; older emails get theirs with a re-scan.
 - Times without a zone use `profiles.time_zone` (default Asia/Kolkata, Settings).
-- Reminder emails: not started. The user chooses the sending service first. Gmail access stays read-only.
+- "Add to Google Calendar" on each deadline: a plain link with the event filled in. No calendar access.
 
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
@@ -76,6 +76,22 @@ Every commit is checked against a private list of names by `.git/hooks/commit-ms
 
 ## After publishing
 - Chrome button: when I click it, the open job page is saved to JobTrail. Not started; don't build before v1 is published.
+
+## Later, once I have a domain
+- Email reminders to my own address: when a deadline is found, 24 hours before and 3 hours before. Stop when it is marked Done. Say what is due, when, and link to the original email. On/off setting. Gmail access stays read-only, so another service sends them.
+
+Sending services, compared 2026-12-26 for use without a domain. Check again then: with a domain, Resend and Brevo can send from an address of my own.
+
+| Option | Free limit | Good | Bad |
+|---|---|---|---|
+| Resend (first choice) | 100 a day, 3,000 a month | Its key can't open Gmail; without a domain it can only send to the account's own address | New account; without a domain mail comes from `onboarding@resend.dev` |
+| Google Apps Script | 100 a day | Mail comes from my own address, no new company | A script with a secret web address to set up and maintain |
+| Gmail app password | About 500 a day | Reliable delivery | The password can open the whole mailbox, which defeats read-only |
+| Brevo | 300 a day | Well known | Without a domain it replaces the sender address and warns that Gmail may reject the mail |
+| SMTP2GO | 1,000 a month | - | No sign-up with a Gmail address |
+
+Any of them sees the company, the task and the deadline. Supabase functions can't use ports 25 and 587.
+Sources: resend.com/docs/knowledge-base/403-error-resend-dev-domain, developers.google.com/apps-script/guides/services/quotas, support.google.com/mail/answer/185833, brevo.com/features/email-api, help.brevo.com (domain setup), smtp2go.com/blog.
 
 ## Decisions since Phase 1
 - Google redirects to the **app** (`/oauth/google`), which posts code + state to the Edge Function with the user's login. Stops someone linking a victim's Gmail to another account. (Replaces the Edge Function callback URL.)

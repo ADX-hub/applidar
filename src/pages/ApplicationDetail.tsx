@@ -2,12 +2,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import ApplicationForm from '../components/ApplicationForm'
+import DeadlineLinks from '../components/DeadlineLinks'
 import EventList from '../components/EventList'
 import PlatformSelect, { isNewPlatform } from '../components/PlatformSelect'
 import StarButton from '../components/StarButton'
 import StatusBadge from '../components/StatusBadge'
 import { Alert, Button, Card, Input, ListSkeleton, Skeleton } from '../components/ui'
-import { addPlatform, check, formatDate, formatDateTime, gmailLink, GMAIL_LINK_TITLE, message, updateApplications, type Application } from '../lib/data'
+import { addPlatform, check, formatDate, formatDateTime, message, updateApplications, type Application } from '../lib/data'
 import { TODO } from '../lib/deadlines'
 import { change, markDeadline, patchApps, Q, refresh, saveApps, trashApps } from '../lib/store'
 import { supabase } from '../lib/supabase'
@@ -125,10 +126,9 @@ function Detail({ id }: { id: string }) {
               <li key={d.id} className="flex flex-wrap items-center gap-3 py-2">
                 <div className="flex-1 basis-60">
                   <p>{TODO[d.kind]}: <span className="font-medium">{formatDateTime(d.due_at)}</span></p>
-                  <p className="text-muted">
-                    "{d.phrase}" · <a href={gmailLink(d, email)} title={GMAIL_LINK_TITLE} target="_blank" rel="noreferrer" className="underline">Open email</a>
-                  </p>
+                  <p className="text-muted">From the email: "{d.phrase}"</p>
                 </div>
+                <DeadlineLinks deadline={d} company={app.company} email={email} />
                 {d.state === 'open' ? (
                   <>
                     <Button onClick={() => markDeadline(d.id, 'done')}>Done</Button>
