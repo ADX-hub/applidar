@@ -195,8 +195,6 @@ export async function updateMessages(ids: string[], result: 'ignored' | 'deleted
   }
 }
 
-/** Moves applications to Recently deleted. Their emails are never imported again; restore within 30 days. */
-export const trashApplications = (ids: string[]) => updateApplications(ids, { deleted_at: new Date().toISOString() })
 export const restoreApplications = (ids: string[]) => updateApplications(ids, { deleted_at: null })
 
 /** Starred first, then newest first: the default order, which row numbers follow. */
@@ -204,8 +202,9 @@ export const byDefaultOrder = (a: Application, b: Application) =>
   Number(b.starred) - Number(a.starred) || b.applied_at.localeCompare(a.applied_at) || a.id.localeCompare(b.id)
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
-export const formatDate = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'
+// One formatter for all dates: making a new one per date is most of the cost of drawing a long list.
+const DATE = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+export const formatDate = (iso: string | null) => (iso ? DATE.format(new Date(iso)) : '—')
 /**
  * Searches all of Gmail, Trash included, for the email's Message-ID, so the link still works after the
  * email is deleted (until Gmail empties the Trash). Older rows without a Message-ID open by Gmail ID.

@@ -1,20 +1,24 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { SyncResult } from '../lib/ai'
-import { message, type Integrations } from '../lib/data'
+import { message } from '../lib/data'
 import { connectGmail } from '../lib/google'
+import { Q, refresh } from '../lib/store'
 import { callFunction } from '../lib/supabase'
 import SyncSummary from './SyncSummary'
-import { Alert, Button } from './ui'
+import { Alert, Button, Skeleton } from './ui'
 
-export default function SyncBar({ integrations, onSynced }: { integrations: Integrations; onSynced: () => Promise<void> }) {
+export default function SyncBar() {
   const [busy, setBusy] = useState(false)
-  const [slices, setSlices] = useState(0)
+  const [progress, setProgress] = useState<{ done: number; left: number } | null>(null)
   const [note, setNote] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null)
-  const google = integrations.google
+  const { data: integrations, isError } = useQuery(Q.integrations)
+  const google = integrations?.google
 
   async function sync() {
     setBusy(true)
+    setProgress(null)
     setNote(null)
     let processed = 0
     let matched = 0
@@ -27,8 +31,8 @@ export default function SyncBar({ integrations, onSynced }: { integrations: Inte
         matched += r.matched
         filled += r.filled
         suggested += r.suggested
-        await onSynced()
-        setSlices((n) => n + 1)
+        setProgress({ done: processed, left: r.remaining })
+        void refresh()
         const summary = `${processed} emails checked, ${matched} job updates saved.${filled ? ` AI filled gaps in ${filled}.` : ''}${suggested ? ` ${suggested} suggested changes.` : ''}`
         if (r.needsReconnect) break // the banner below takes over
         // Stop on problems, and if a round makes no progress.
@@ -41,8 +45,7 @@ export default function SyncBar({ integrations, onSynced }: { integrations: Inte
       }
     } catch (e) {
       setNote({ tone: 'error', text: message(e) })
-      await onSynced()
-      setSlices((n) => n + 1)
+      void refresh()
     }
     setBusy(false)
   }
@@ -51,6 +54,7 @@ export default function SyncBar({ integrations, onSynced }: { integrations: Inte
     try { await connectGmail() } catch (e) { setNote({ tone: 'error', text: message(e) }) }
   }
 
+  if (!integrations) return <div className="space-y-3">{isError ? <Alert>Could not load the Gmail connection. Please reload the page.</Alert> : <Skeleton className="h-9 w-80" />}<SyncSummary /></div>
   return (
     <div className="space-y-3">
       {google?.status === 'needs_reconnect' && (
@@ -70,8 +74,16 @@ export default function SyncBar({ integrations, onSynced }: { integrations: Inte
           </span>
         </div>
       )}
+      {busy && (
+        <div className="h-1 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Sync progress"
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress ? Math.round((100 * progress.done) / Math.max(1, progress.done + progress.left)) : undefined}>
+          {progress
+            ? <div className="h-full origin-left bg-accent transition-transform duration-200" style={{ transform: `scaleX(${progress.done / Math.max(1, progress.done + progress.left)})` }} />
+            : <div className="h-full w-1/4 animate-[slide_1.2s_ease-in-out_infinite] rounded-full bg-accent" />}
+        </div>
+      )}
       {note && <Alert tone={note.tone}>{note.text}</Alert>}
-      <SyncSummary version={`${slices} ${google?.last_synced_at}`} />
+      <SyncSummary />
     </div>
   )
 }

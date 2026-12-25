@@ -6,8 +6,8 @@ const dot: Record<string, string> = {
 }
 export default function StatusBadge({ status }: { status: string }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-xs whitespace-nowrap ${status === 'no_response' ? 'bg-neutral-500/15 text-muted' : ''}`}>
-      <span aria-hidden className={`size-2 rounded-full ${dot[status] ?? 'bg-neutral-400'}`} />{statusLabel(status)}
+    <span className={`inline-flex items-center gap-1.5 rounded-full border border-line px-2 transition-colors duration-200 py-0.5 text-xs whitespace-nowrap ${status === 'no_response' ? 'bg-neutral-500/15 text-muted' : ''}`}>
+      <span aria-hidden className={`size-2 rounded-full transition-colors duration-200 ${dot[status] ?? 'bg-neutral-400'}`} />{statusLabel(status)}
     </span>
   )
 }

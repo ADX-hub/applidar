@@ -1,38 +1,34 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useCallback, useState } from 'react'
 import AiCard, { type Note } from '../components/AiCard'
 import AiModeCard from '../components/AiModeCard'
 import KeyGuides from '../components/KeyGuides'
 import SyncSummary from '../components/SyncSummary'
 import { PlatformsCard, RecentlyDeletedCard, TrackingCard } from '../components/SettingsSections'
-import { Alert, Button, Card, Field, Select } from '../components/ui'
-import { confirmCheck, runCheck, type AiMode, type SyncResult } from '../lib/ai'
-import { check, loadIntegrations, message, type Integrations } from '../lib/data'
+import { Alert, Button, Card, Field, ListSkeleton, Select } from '../components/ui'
+import { confirmCheck, runCheck, type SyncResult } from '../lib/ai'
+import { check, message } from '../lib/data'
 import { connectGmail } from '../lib/google'
+import { Q, queryClient, refresh, type Profile } from '../lib/store'
 import { callFunction, supabase } from '../lib/supabase'
 
 export default function Settings() {
-  const [data, setData] = useState<Integrations | null>(null)
-  const [days, setDays] = useState(90)
-  const [mode, setMode] = useState<AiMode>('unclear')
+  const integrations = useQuery(Q.integrations)
+  const profile = useQuery(Q.profile)
+  const data = integrations.data
+  const days = profile.data?.initial_sync_days ?? 90
+  const mode = profile.data?.ai_mode ?? 'unclear'
+  const setProfile = (patch: Partial<Profile>) => queryClient.setQueryData(Q.profile.queryKey, (p) => p && { ...p, ...patch })
   const [thenCheck, setThenCheck] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [slices, setSlices] = useState(0)
   const [note, setNote] = useState<Note | null>(null)
 
-  const load = useCallback(async () => {
-    const [i, p] = await Promise.all([loadIntegrations(), supabase.from('profiles').select('initial_sync_days, ai_mode').single()])
-    setData(i)
-    const profile = check(p) as { initial_sync_days: number; ai_mode: AiMode }
-    setDays(profile.initial_sync_days)
-    setMode(profile.ai_mode)
-  }, [])
   const act = useCallback(async (fn: () => Promise<Note | void>) => {
     setBusy(true)
     setNote(null)
     try { setNote((await fn()) ?? null) } catch (e) { setNote({ tone: 'error', text: message(e) }) }
     setBusy(false)
   }, [])
-  useEffect(() => { void act(load) }, [act, load])
 
   const canCheck = mode === 'check' && !!data?.ai
   const rescan = () => act(async () => {
@@ -42,7 +38,7 @@ export default function Settings() {
     let matched = 0
     for (let first = true; ; first = false) {
       const r = await callFunction<SyncResult>('sync', { mode: 'rescan', start: first })
-      setSlices((n) => n + 1)
+      void refresh()
       processed += r.processed
       matched += r.matched
       const summary = `Re-scan: ${processed} emails read again, ${matched} applications updated.`
@@ -61,17 +57,26 @@ export default function Settings() {
 
   const disconnect = () => act(async () => {
     const { revoked } = await callFunction<{ revoked: boolean }>('google-oauth', { action: 'disconnect' })
-    await load()
+    await refresh('integrations')
     return revoked ? { tone: 'ok', text: 'Gmail disconnected and access revoked.' }
       : { tone: 'warn', text: 'Gmail disconnected here, but Google did not confirm. Remove JobTrail at myaccount.google.com/permissions too.' }
   })
 
-  if (!data) return note ? <Alert tone={note.tone}>{note.text}</Alert> : <p className="text-muted">Loading…</p>
+  const failed = integrations.error ?? profile.error
+  if (!data) {
+    return failed ? <Alert>{message(failed)}</Alert> : (
+      <div className="max-w-2xl space-y-5">
+        <h1 className="text-xl font-semibold">Settings</h1>
+        <Card title="Gmail"><ListSkeleton rows={4} /></Card>
+        <Card title="AI (optional)"><ListSkeleton rows={6} /></Card>
+      </div>
+    )
+  }
   return (
     <div className="max-w-2xl space-y-5">
       <h1 className="text-xl font-semibold">Settings</h1>
       {note && <Alert tone={note.tone}>{note.text}</Alert>}
-      <SyncSummary version={`${slices} ${busy}`} />
+      <SyncSummary />
 
       <Card title="Gmail">
         <div className="space-y-3 text-sm">
@@ -100,12 +105,11 @@ export default function Settings() {
           )}
           {!data.google?.last_synced_at && (
             <Field label="How far back should the first sync look?">
-              <Select value={days} disabled={busy} onChange={(e) => {
+              <Select value={days} disabled={busy || !profile.data} onChange={(e) => {
                 const n = Number(e.target.value)
                 void act(async () => {
-                  const { data: auth } = await supabase.auth.getSession()
-                  check(await supabase.from('profiles').update({ initial_sync_days: n }).eq('user_id', auth.session?.user.id ?? ''))
-                  setDays(n)
+                  check(await supabase.from('profiles').update({ initial_sync_days: n }).eq('user_id', profile.data?.user_id ?? ''))
+                  setProfile({ initial_sync_days: n })
                 })
               }}>
                 {[30, 90, 180, 365].map((d) => <option key={d} value={d}>{d} days</option>)}
@@ -115,9 +119,9 @@ export default function Settings() {
         </div>
       </Card>
 
-      <AiCard ai={data.ai} busy={busy} act={act} reload={load} />
+      <AiCard ai={data.ai} busy={busy} act={act} reload={() => refresh('integrations')} />
       <KeyGuides />
-      <AiModeCard ai={data.ai} mode={mode} setMode={setMode} busy={busy} act={act} />
+      <AiModeCard ai={data.ai} mode={mode} setMode={(m) => setProfile({ ai_mode: m })} userId={profile.data?.user_id} busy={busy} act={act} />
 
       <TrackingCard />
       <PlatformsCard />

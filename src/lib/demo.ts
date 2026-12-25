@@ -213,6 +213,16 @@ export function createDemoClient(onSignOut: () => void = () => {}) {
   const fail = (msg: string) => ({ data: null, error: { message: msg } })
   const rpcs: Record<string, (args: Record<string, unknown>) => Result> = {
     my_integrations: () => ok(structuredClone(integrations)),
+    my_counts: () => {
+      const live = db.applications.filter((a) => a.deleted_at == null)
+      const open = (rows: Row[]) => rows.filter((r) => r.status === 'open').length
+      return ok({
+        applications: live.length, flagged: live.filter((a) => a.needs_review).length, starred: live.filter((a) => a.starred).length,
+        emails: db.processed_messages.filter((m) => m.review_reason && m.result !== 'ignored').length,
+        ignored: db.processed_messages.filter((m) => m.result === 'ignored' && m.ai_ignored).length,
+        duplicates: open(db.duplicate_pairs), suggestions: open(db.ai_suggestions),
+      })
+    },
     check_duplicates: () => ok(0),
     ai_check_size: () => ok(db.application_events.filter((e) => e.gmail_message_id).length),
     resolve_suggestions: ({ p_ids, p_accept }) => {

@@ -1,7 +1,7 @@
 import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom'
-import { Button } from './components/ui'
+import { Alert, Button, ListSkeleton } from './components/ui'
 import { useAuth } from './lib/auth'
-import { CountsProvider, useCounts, withCount } from './lib/counts'
+import { setNotice, useCounts, useNotice, withCount } from './lib/store'
 import { demo, exitDemo, supabase } from './lib/supabase'
 import ApplicationDetail from './pages/ApplicationDetail'
 import Dashboard from './pages/Dashboard'
@@ -9,7 +9,7 @@ import GoogleCallback from './pages/GoogleCallback'
 import Login from './pages/Login'
 import Settings from './pages/Settings'
 
-const nav = ({ isActive }: { isActive: boolean }) => (isActive ? 'font-semibold' : 'text-muted hover:text-ink')
+const nav = ({ isActive }: { isActive: boolean }) => `transition-colors duration-150 ${isActive ? 'font-semibold' : 'text-muted hover:text-ink'}`
 
 function Nav() {
   const { applications, review, duplicates, suggestions } = useCounts()
@@ -24,40 +24,55 @@ function Nav() {
   )
 }
 
+/** Shown when a change could not be saved, on any page. */
+function Notice() {
+  const text = useNotice()
+  if (!text) return null
+  return (
+    <div className="fixed inset-x-4 bottom-4 z-10 mx-auto max-w-xl rounded-md bg-surface shadow-lg">
+      <Alert>
+        <span className="flex items-center gap-3">
+          <span className="flex-1">{text}</span>
+          <button type="button" className="underline" onClick={() => setNotice(null)}>Close</button>
+        </span>
+      </Alert>
+    </div>
+  )
+}
+
 export default function App() {
   const { session, loading } = useAuth()
-  if (loading) return <p className="p-8 text-muted">Loading…</p>
+  if (loading) return <div className="mx-auto max-w-6xl p-4 pt-20"><ListSkeleton /></div>
   if (!session) return <Login />
   return (
-    <CountsProvider>
-      <BrowserRouter>
-        {demo && (
-          <div className="bg-accent px-4 py-2 text-center text-sm text-white">
-            Demo mode: fictional sample data. Nothing you change is saved.{' '}
-            <button type="button" className="underline" onClick={exitDemo}>Leave demo</button>
-          </div>
-        )}
-        <header className="border-b border-line bg-surface">
-          <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3 text-sm">
-            <span className="text-base font-semibold">JobTrail</span>
-            <Nav />
-            <Button variant="outline" className="ml-auto" onClick={() => supabase.auth.signOut()}>{demo ? 'Leave demo' : 'Sign out'}</Button>
-          </div>
-        </header>
-        <main className="mx-auto max-w-6xl p-4">
-          <Routes>
-            <Route path="/" element={<Dashboard tab="applications" />} />
-            <Route path="/review" element={<Dashboard tab="review" />} />
-            <Route path="/duplicates" element={<Dashboard tab="duplicates" />} />
-            <Route path="/suggestions" element={<Dashboard tab="suggestions" />} />
-            <Route path="/ignored" element={<Dashboard tab="ignored" />} />
-            <Route path="/applications/:id" element={<ApplicationDetail />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="/oauth/google" element={<GoogleCallback />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </main>
-      </BrowserRouter>
-    </CountsProvider>
+    <BrowserRouter>
+      {demo && (
+        <div className="bg-accent px-4 py-2 text-center text-sm text-white">
+          Demo mode: fictional sample data. Nothing you change is saved.{' '}
+          <button type="button" className="underline" onClick={exitDemo}>Leave demo</button>
+        </div>
+      )}
+      <header className="border-b border-line bg-surface">
+        <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3 text-sm">
+          <span className="text-base font-semibold">JobTrail</span>
+          <Nav />
+          <Button variant="outline" className="ml-auto" onClick={() => supabase.auth.signOut()}>{demo ? 'Leave demo' : 'Sign out'}</Button>
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl p-4">
+        <Routes>
+          <Route path="/" element={<Dashboard tab="applications" />} />
+          <Route path="/review" element={<Dashboard tab="review" />} />
+          <Route path="/duplicates" element={<Dashboard tab="duplicates" />} />
+          <Route path="/suggestions" element={<Dashboard tab="suggestions" />} />
+          <Route path="/ignored" element={<Dashboard tab="ignored" />} />
+          <Route path="/applications/:id" element={<ApplicationDetail />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/oauth/google" element={<GoogleCallback />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </main>
+      <Notice />
+    </BrowserRouter>
   )
 }

@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { loadSyncReports, type SyncReport } from '../lib/data'
+import type { SyncReport } from '../lib/data'
+import { Q } from '../lib/store'
+import { Skeleton } from './ui'
 
 const NAME = { sync: 'Sync', rescan: 'Re-scan', check: 'AI check of all applications' }
 const title = (r: SyncReport) => (r.daily ? 'Daily sync' : NAME[r.kind])
@@ -35,15 +37,11 @@ function Report({ r }: { r: SyncReport }) {
   )
 }
 
-/** What the last sync or re-scan did, also the daily one, with the ones before it. Reloads when `version` changes. */
-export default function SyncSummary({ version }: { version: string }) {
-  const [reports, setReports] = useState<SyncReport[]>([])
-  useEffect(() => {
-    let current = true
-    loadSyncReports().then((r) => { if (current) setReports(r) }, () => {}) // the page itself shows load errors
-    return () => { current = false }
-  }, [version])
-  const [latest, ...earlier] = reports
+/** What the last sync or re-scan did, also the daily one, with the ones before it. */
+export default function SyncSummary() {
+  const { data, isPending } = useQuery(Q.reports)
+  if (isPending) return <Skeleton className="h-44" />
+  const [latest, ...earlier] = data ?? [] // the page itself shows load errors
   if (!latest) return null
   return (
     <section aria-label="Last sync" className="rounded-lg border border-line bg-surface p-4 text-sm">

@@ -11,7 +11,7 @@ const variants = {
   danger: 'border border-red-600 text-red-700 dark:text-red-400 hover:bg-red-600/10',
 }
 export const Button = ({ variant = 'primary', className = '', ...p }: ComponentProps<'button'> & { variant?: keyof typeof variants }) => (
-  <button type="button" className={`rounded-md px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${className}`} {...p} />
+  <button type="button" className={`rounded-md px-3 py-2 text-sm font-medium transition duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${className}`} {...p} />
 )
 
 export const Card = ({ title, children, className = '' }: { title?: string; children: ReactNode; className?: string }) => (
@@ -29,3 +29,13 @@ export const Alert = ({ tone = 'error', children }: { tone?: 'error' | 'warn' | 
   const c = { error: 'border-red-600 bg-red-600/10', warn: 'border-amber-500 bg-amber-500/10', ok: 'border-green-600 bg-green-600/10' }[tone]
   return <div role={tone === 'error' ? 'alert' : 'status'} className={`rounded-md border px-3 py-2 text-sm ${c}`}>{children}</div>
 }
+
+/** Grey blocks in the size of what is loading, so nothing jumps when it arrives. */
+export const Skeleton = ({ className = '' }: { className?: string }) => (
+  <div aria-hidden className={`animate-pulse rounded-md bg-line/60 ${className}`} />
+)
+export const ListSkeleton = ({ rows = 8 }: { rows?: number }) => (
+  <div role="status" aria-label="Loading" className="space-y-3">
+    {Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-8" />)}
+  </div>
+)

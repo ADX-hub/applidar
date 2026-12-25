@@ -1,64 +1,38 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import ApplicationForm from '../components/ApplicationForm'
 import EventList from '../components/EventList'
 import PlatformSelect, { isNewPlatform } from '../components/PlatformSelect'
 import StarButton from '../components/StarButton'
 import StatusBadge from '../components/StatusBadge'
-import { Alert, Button, Card, Input } from '../components/ui'
-import { useCounts } from '../lib/counts'
-import {
-  addPlatform, APP_COLUMNS, check, EVENT_COLUMNS, formatDate, loadIntegrations, loadPlatforms, message, restoreApplications,
-  trashApplications, updateApplications, type AppEvent, type Application, type Platform,
-} from '../lib/data'
+import { Alert, Button, Card, Input, ListSkeleton, Skeleton } from '../components/ui'
+import { addPlatform, check, formatDate, message, updateApplications, type Application } from '../lib/data'
+import { change, patchApps, Q, refresh, saveApps, trashApps } from '../lib/store'
 import { supabase } from '../lib/supabase'
 
 const DAY = 86_400_000
 
 export default function ApplicationDetail() {
   const { id = '' } = useParams()
+  return <Detail key={id} id={id} />
+}
+
+function Detail({ id }: { id: string }) {
   const navigate = useNavigate()
-  const { refresh } = useCounts()
-  const [app, setApp] = useState<Application | null | undefined>(undefined)
-  const [events, setEvents] = useState<AppEvent[]>([])
-  const [platforms, setPlatforms] = useState<Platform[]>([])
-  const [platform, setPlatform] = useState('')
-  const [email, setEmail] = useState<string>()
+  const appQuery = useQuery(Q.app(id))
+  const eventsQuery = useQuery(Q.events(id))
+  const platforms = useQuery(Q.platforms).data ?? []
+  const email = useQuery(Q.integrations).data?.google?.email
+  const [chosen, setPlatform] = useState<string | null>(null) // a platform picked but not saved yet
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
-
-  const load = useCallback(async () => {
-    try {
-      const [a, e, i, p] = await Promise.all([
-        supabase.from('applications').select(APP_COLUMNS).eq('id', id).maybeSingle(),
-        supabase.from('application_events').select(EVENT_COLUMNS).eq('application_id', id).order('event_at', { ascending: false }),
-        loadIntegrations(),
-        loadPlatforms(),
-      ])
-      const row = check(a) as Application | null
-      setApp(row)
-      setPlatform(row?.platform ?? '')
-      setEvents(check(e) as AppEvent[])
-      setEmail(i.google?.email)
-      setPlatforms(p)
-      await refresh()
-    } catch (err) {
-      setError(message(err))
-    }
-  }, [id, refresh])
-  useEffect(() => { void load() }, [load])
-
-  const act = async (fn: () => Promise<unknown>) => {
-    try { await fn(); await load() } catch (e) { setError(message(e)) }
-  }
+  const app = appQuery.data
 
   async function remove() {
     if (!window.confirm('Delete this application?\n\nIt goes to Recently deleted (Settings), where you can restore it for 30 days. Its emails won\'t be imported again.')) return
-    try {
-      await trashApplications([id])
-      await refresh()
-      navigate('/')
-    } catch (e) { setError(message(e)) }
+    navigate('/')
+    await trashApps([id])
   }
 
   async function addNote(e: FormEvent<HTMLFormElement>) {
@@ -69,18 +43,29 @@ export default function ApplicationDetail() {
     try {
       check(await supabase.from('application_events').insert({ application_id: id, event_type: 'note', details }))
       form.reset()
-      await load()
+      setError('')
+      await refresh('events')
     } catch (err) { setError(message(err)) }
   }
 
-  if (app === undefined) return error ? <Alert>{error}</Alert> : <p className="text-muted">Loading…</p>
+  if (app === undefined) {
+    return appQuery.error ? <Alert>{message(appQuery.error)}</Alert> : (
+      <div className="space-y-5"><Skeleton className="h-12 w-72" /><Card title="Details"><ListSkeleton rows={4} /></Card></div>
+    )
+  }
   if (app === null) return <p>Application not found. It may have been merged into another one. <Link to="/" className="underline">Back to applications</Link></p>
 
-  const savePlatform = () => act(async () => {
+  const platform = chosen ?? app.platform
+  const savePlatform = async () => {
     const name = platform.trim() || 'Other'
-    if (isNewPlatform(platforms, name)) await addPlatform(name)
-    await updateApplications([id], { platform: name })
-  })
+    const ok = await change(() => patchApps([id], { platform: name }), async () => {
+      if (isNewPlatform(platforms, name)) await addPlatform(name)
+      await updateApplications([id], { platform: name })
+    }, ['apps', 'app', 'platforms', 'pairs', 'counts'])
+    if (ok) setPlatform(null)
+  }
+  const restore = () => change(() => patchApps([id], { deleted_at: null }), () => updateApplications([id], { deleted_at: null }),
+    ['apps', 'app', 'deleted', 'pairs', 'counts'])
   const facts: [string, string | null][] = [
     ['Applied', formatDate(app.applied_at)], ['Location', app.location], ['Work mode', app.work_mode],
     ['Tracking system', app.ats],
@@ -95,12 +80,12 @@ export default function ApplicationDetail() {
         <Alert tone="warn">
           <span className="flex flex-wrap items-center gap-3">
             In Recently deleted: removed for good in {daysLeft} day{daysLeft === 1 ? '' : 's'}.
-            <Button variant="outline" onClick={() => act(() => restoreApplications([id]))}>Restore</Button>
+            <Button variant="outline" onClick={restore}>Restore</Button>
           </span>
         </Alert>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <StarButton starred={app.starred} label={app.company} onToggle={() => act(() => updateApplications([id], { starred: !app.starred }))} />
+        <StarButton starred={app.starred} label={app.company} onToggle={() => saveApps([id], { starred: !app.starred })} />
         <div>
           <h1 className="text-xl font-semibold">{app.company}</h1>
           <p className="text-muted">{app.job_title ?? 'Unknown title'}</p>
@@ -136,9 +121,10 @@ export default function ApplicationDetail() {
           <Input name="note" aria-label="New note" placeholder="Add a note…" maxLength={2000} />
           <Button type="submit" variant="outline">Add</Button>
         </form>
-        <EventList events={events} email={email} />
+        {eventsQuery.error ? <Alert>{message(eventsQuery.error)}</Alert>
+          : eventsQuery.data ? <EventList events={eventsQuery.data} email={email} /> : <ListSkeleton rows={2} />}
       </Card>
-      {editing && <ApplicationForm initial={app} platforms={platforms} onSaved={load} onClose={() => setEditing(false)} />}
+      {editing && <ApplicationForm initial={app} platforms={platforms} onSaved={async (saved: Application) => { patchApps([id], saved); setPlatform(null); void refresh() }} onClose={() => setEditing(false)} />}
     </div>
   )
 }

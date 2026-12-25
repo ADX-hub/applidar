@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Alert } from '../components/ui'
 import { message } from '../lib/data'
+import { refresh } from '../lib/store'
 import { callFunction } from '../lib/supabase'
 
 /** Google sends the user back here. The code is useless without the server's secret and verifier. */
@@ -21,7 +22,7 @@ export default function GoogleCallback() {
       setError(params.get('error') === 'access_denied' ? 'You cancelled the Gmail connection.' : 'Google did not complete the connection.')
       return
     }
-    callFunction('google-oauth', { action: 'finish', code, state }).then(() => navigate('/', { replace: true }), (e) => setError(message(e)))
+    callFunction('google-oauth', { action: 'finish', code, state }).then(() => { void refresh('integrations'); navigate('/', { replace: true }) }, (e) => setError(message(e)))
   }, [navigate])
 
   if (!error) return <p className="text-muted">Connecting Gmail…</p>

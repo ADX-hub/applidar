@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { check, formatDate, gmailLink, GMAIL_LINK_TITLE, statusLabel, type Application, type Suggestion } from '../lib/data'
 import { supabase } from '../lib/supabase'
+import { change, dropSuggestions, fadeRows } from '../lib/store'
 import { Button } from './ui'
 
 const LABEL: Record<string, string> = {
@@ -9,11 +10,10 @@ const LABEL: Record<string, string> = {
 }
 
 /** Changes the AI suggests ("Check everything"). Nothing is applied until the user accepts it. */
-export default function SuggestionsList({ suggestions, apps, gmailEmail, act }: {
+export default function SuggestionsList({ suggestions, apps, gmailEmail }: {
   suggestions: Suggestion[]
   apps: Application[]
   gmailEmail?: string
-  act: (fn: () => Promise<unknown>) => Promise<void>
 }) {
   if (!suggestions.length) {
     return (
@@ -26,8 +26,11 @@ export default function SuggestionsList({ suggestions, apps, gmailEmail, act }: 
   const groups = new Map<string, Suggestion[]>()
   for (const s of suggestions) groups.set(s.application_id, [...(groups.get(s.application_id) ?? []), s])
   const show = (s: Suggestion, v: string | null) => (v === null ? 'empty' : s.field === 'status' ? statusLabel(v) : v)
-  const resolve = (ids: string[], accept: boolean) =>
-    act(async () => check(await supabase.rpc('resolve_suggestions', { p_ids: ids, p_accept: accept })))
+  const resolve = async (ids: string[], accept: boolean) => {
+    await fadeRows(ids)
+    await change(() => dropSuggestions(ids), async () => check(await supabase.rpc('resolve_suggestions', { p_ids: ids, p_accept: accept })),
+      accept ? ['suggestions', 'apps', 'app', 'events', 'platforms', 'pairs', 'counts'] : ['suggestions', 'counts'])
+  }
   const n = suggestions.length
 
   return (
@@ -52,7 +55,7 @@ export default function SuggestionsList({ suggestions, apps, gmailEmail, act }: 
             </p>
             <ul className="divide-y divide-line">
               {items.map((s) => (
-                <li key={s.id} className="flex flex-wrap items-center gap-3 py-2">
+                <li key={s.id} data-row={s.id} className="flex flex-wrap items-center gap-3 py-2">
                   <div className="min-w-0 flex-1 basis-60">
                     <p className="break-words">
                       <span className="text-muted">{LABEL[s.field]}:</span>{' '}

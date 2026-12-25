@@ -1,27 +1,27 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AI_MODES, confirmCheck, loadCheckProgress, runCheck, type AiMode } from '../lib/ai'
-import { useCounts, withCount } from '../lib/counts'
 import { check, type Integrations } from '../lib/data'
+import { refresh, useCounts, withCount } from '../lib/store'
 import { supabase } from '../lib/supabase'
 import type { Act } from './AiCard'
 import { Button, Card } from './ui'
 
 /** "What should AI do?", and for "Check everything" the button and its progress. */
-export default function AiModeCard({ ai, mode, setMode, busy, act }: {
-  ai: Integrations['ai']; mode: AiMode; setMode: (m: AiMode) => void; busy: boolean; act: Act
+export default function AiModeCard({ ai, mode, setMode, userId, busy, act }: {
+  ai: Integrations['ai']; mode: AiMode; setMode: (m: AiMode) => void; userId?: string; busy: boolean; act: Act
 }) {
-  const { suggestions, refresh } = useCounts()
+  const { suggestions } = useCounts()
   const [progress, setProgress] = useState({ left: 0, total: 0 })
   const reload = useCallback(async () => {
     setProgress(await loadCheckProgress())
-    await refresh()
-  }, [refresh])
-  useEffect(() => { reload().catch(() => {}) }, [reload, busy]) // busy: also after a re-scan that ended with a check
+    void refresh('suggestions', 'counts', 'reports')
+  }, [])
+  // busy: also after a re-scan that ended with a check
+  useEffect(() => { if (mode === 'check' && !busy) loadCheckProgress().then(setProgress, () => {}) }, [mode, busy])
 
   const choose = (m: AiMode) => act(async () => {
-    const { data: auth } = await supabase.auth.getSession()
-    check(await supabase.from('profiles').update({ ai_mode: m }).eq('user_id', auth.session?.user.id ?? ''))
+    check(await supabase.from('profiles').update({ ai_mode: m }).eq('user_id', userId ?? ''))
     setMode(m)
   })
   const start = (fresh: boolean) => act(async () => {
@@ -34,7 +34,7 @@ export default function AiModeCard({ ai, mode, setMode, busy, act }: {
     <Card title="What should AI do?">
       <div className="space-y-4 text-sm">
         {!ai && <p className="text-muted">Used once you add an AI key. Without one, JobTrail works with its built-in rules only.</p>}
-        <fieldset className="space-y-3" disabled={busy}>
+        <fieldset className="space-y-3" disabled={busy || !userId}>
           <legend className="sr-only">What should AI do?</legend>
           {AI_MODES.map((m) => (
             <label key={m.id} className="flex items-start gap-3">

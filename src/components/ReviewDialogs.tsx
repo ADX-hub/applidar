@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { check, message, setMessageResult, STATUSES, statusLabel, type Application, type ReviewMessage } from '../lib/data'
+import { change, dropEmails, patchApps } from '../lib/store'
 import { supabase } from '../lib/supabase'
 import { Alert, Button, Field, Input, Select } from './ui'
 
@@ -15,22 +16,23 @@ function Dialog({ title, children, onClose }: { title: string; children: (close:
 }
 
 /** Links a reviewed email to an application the user already has, optionally setting its new status. */
-export function AttachDialog({ email, apps, onDone, onClose }: {
-  email: ReviewMessage; apps: Application[]; onDone: () => Promise<void>; onClose: () => void
+export function AttachDialog({ email, apps, onClose }: {
+  email: ReviewMessage; apps: Application[]; onClose: () => void
 }) {
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
   const guess = email.company_guess?.toLowerCase()
   const sorted = [...apps].sort((a, b) =>
     Number(b.company.toLowerCase() === guess) - Number(a.company.toLowerCase() === guess) || a.company.localeCompare(b.company))
 
-  async function submit(e: FormEvent<HTMLFormElement>, close: () => void) {
+  function submit(e: FormEvent<HTMLFormElement>, close: () => void) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
     const appId = String(form.get('application'))
     const status = String(form.get('status'))
-    setBusy(true)
-    try {
+    close()
+    void change(() => {
+      dropEmails([email.gmail_message_id])
+      if (status) patchApps([appId], { status: status as Application['status'], needs_review: false })
+    }, async () => {
       check(await supabase.from('application_events').insert({
         application_id: appId, event_type: 'note', details: 'Email attached by you from Needs review',
         event_at: email.received_at ?? undefined, gmail_message_id: email.gmail_message_id,
@@ -38,12 +40,7 @@ export function AttachDialog({ email, apps, onDone, onClose }: {
       }))
       if (status) check(await supabase.from('applications').update({ status, needs_review: false }).eq('id', appId))
       await setMessageResult(email.gmail_message_id, 'job_related')
-      await onDone()
-      close()
-    } catch (err) {
-      setError(message(err))
-      setBusy(false)
-    }
+    }, ['apps', 'app', 'events', 'latest', 'review', 'counts'])
   }
 
   return (
@@ -61,10 +58,9 @@ export function AttachDialog({ email, apps, onDone, onClose }: {
               {STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
             </Select>
           </Field>
-          {error && <Alert>{error}</Alert>}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={close}>Cancel</Button>
-            <Button type="submit" disabled={busy || !apps.length}>Attach</Button>
+            <Button type="submit" disabled={!apps.length}>Attach</Button>
           </div>
         </form>
       )}
@@ -75,7 +71,7 @@ export function AttachDialog({ email, apps, onDone, onClose }: {
 const SENDER = /^[a-z0-9._%+-]+(@[a-z0-9.-]+)?$/
 
 /** Ignores one email, and optionally every future email from this sender (with this text in the subject). */
-export function IgnoreDialog({ email, onDone, onClose }: { email: ReviewMessage; onDone: () => Promise<void>; onClose: () => void }) {
+export function IgnoreDialog({ email, onClose }: { email: ReviewMessage; onClose: () => void }) {
   const [always, setAlways] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -93,9 +89,8 @@ export function IgnoreDialog({ email, onDone, onClose }: { email: ReviewMessage;
         if (/["\\]/.test(subject)) throw new Error('The subject text cannot contain quotes or backslashes.')
         check(await supabase.from('ignore_rules').insert({ sender, subject_contains: subject || null }))
       }
-      await setMessageResult(email.gmail_message_id, 'ignored')
-      await onDone()
       close()
+      void change(() => dropEmails([email.gmail_message_id]), () => setMessageResult(email.gmail_message_id, 'ignored'), ['review', 'counts'])
     } catch (err) {
       setError(message(err))
       setBusy(false)
