@@ -67,6 +67,9 @@ Every commit is checked against a private list of names by `.git/hooks/commit-ms
 5. Test for real (next): RLS with two users, connect, sync, disconnect, AI key, `select public.run_daily_sync()`. Tune `_shared/rules.ts` to real email templates.
 6. Deploy: [user] `npx wrangler login`, then `npm run build` and `npx wrangler pages deploy dist --project-name jobtrail`. Then `npm run setup:project https://<name>.pages.dev`, add `https://<name>.pages.dev/oauth/google` as a redirect URI, and change `site_url` in `supabase/config.jsonc`.
 
+## After publishing
+- Chrome button: when I click it, the open job page is saved to JobTrail. Not started; don't build before v1 is published.
+
 ## Decisions since Phase 1
 - Google redirects to the **app** (`/oauth/google`), which posts code + state to the Edge Function with the user's login. Stops someone linking a victim's Gmail to another account. (Replaces the Edge Function callback URL.)
 - Incremental sync re-runs the narrow Gmail search from the last sync minus 1 day; the `processed_messages` ledger removes duplicates. No `history.list`, so unrelated emails are never opened.
