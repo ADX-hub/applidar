@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom'
-import { check, formatDate, gmailLink, GMAIL_LINK_TITLE, statusLabel, type Application, type Suggestion } from '../lib/data'
+import { check, formatDate, statusLabel, type Application, type Suggestion } from '../lib/data'
 import { supabase } from '../lib/supabase'
 import { change, dropSuggestions, fadeRows } from '../lib/store'
+import EmailLink from './EmailLink'
 import { Button } from './ui'
 
 const LABEL: Record<string, string> = {
@@ -64,7 +65,7 @@ export default function SuggestionsList({ suggestions, apps, gmailEmail }: {
                     </p>
                     <p className="break-words text-muted">
                       {s.reason} · email of {formatDate(s.email_at)} ·{' '}
-                      <a href={gmailLink(s, gmailEmail)} title={GMAIL_LINK_TITLE} target="_blank" rel="noreferrer" className="underline">Open in Gmail</a>
+                      <EmailLink mail={s} email={gmailEmail} className="underline">Open in Gmail</EmailLink>
                     </p>
                   </div>
                   <Button onClick={() => resolve([s.id], true)}>Accept</Button>

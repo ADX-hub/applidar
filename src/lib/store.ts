@@ -91,10 +91,10 @@ export const withCount = (label: string, n: number | null) => (n === null ? labe
 
 // ---------------------------------------------------------------- message shown when a change could not be saved
 
-let notice: string | null = null
+let notice: { text: string; tone: 'error' | 'ok' } | null = null
 const listeners = new Set<() => void>()
-export function setNotice(text: string | null) {
-  notice = text
+export function setNotice(text: string | null, tone: 'error' | 'ok' = 'error') {
+  notice = text === null ? null : { text, tone }
   for (const l of listeners) l()
 }
 export const useNotice = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, () => notice)

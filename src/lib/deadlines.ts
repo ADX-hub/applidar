@@ -1,4 +1,5 @@
-import { formatDateTime, gmailLink, type Application, type Deadline } from './data'
+import { formatDateTime, gmailLink, SAMPLE_EMAIL, type Application, type Deadline } from './data'
+import { demo } from './supabase'
 
 const HOUR = 3_600_000
 const CLOSED = ['rejected', 'position_closed', 'withdrawn']
@@ -18,8 +19,8 @@ export function calendarLink(d: Deadline, company: string, email?: string) {
     action: 'TEMPLATE',
     text: `${company}: ${TODO[d.kind]}`,
     dates: `${stamp(start)}/${stamp(end)}`,
-    details: `Company: ${company}\nTask: ${TODO[d.kind]}\n${d.kind === 'interview' ? 'Time' : 'Deadline'}: ${formatDateTime(d.due_at)}\nEmail: ${gmailLink(d, email)}`,
-    ...(email && { authuser: email }), // the same Google account as the email
+    details: `Company: ${company}\nTask: ${TODO[d.kind]}\n${d.kind === 'interview' ? 'Time' : 'Deadline'}: ${formatDateTime(d.due_at)}\nEmail: ${demo ? SAMPLE_EMAIL : gmailLink(d, email)}`,
+    ...(email && !demo && { authuser: email }), // the same Google account as the email
   })
   return `https://calendar.google.com/calendar/render?${params}`
 }

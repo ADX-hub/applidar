@@ -4,7 +4,7 @@ import type { EventType } from '../supabase/functions/_shared/extraction.ts'
 import type { Application, Deadline } from '../src/lib/data'
 import { actionItems, calendarLink, duration, urgent } from '../src/lib/deadlines'
 
-vi.mock('../src/lib/supabase', () => ({ supabase: {} })) // needs a browser
+vi.mock('../src/lib/supabase', () => ({ demo: false, supabase: {} })) // needs a browser
 
 // Invented sentences. The email is sent on Thursday 10 December 2026, 15:30 in India (10:00 UTC).
 const SENT = new Date('2026-12-10T10:00:00Z')

@@ -1,6 +1,6 @@
 import type { ProviderName } from '../../supabase/functions/_shared/providers.ts'
 import { addSummaries, REVIEW_RESULTS, type Summary } from '../../supabase/functions/_shared/review.ts'
-import { supabase } from './supabase'
+import { demo, supabase } from './supabase'
 
 export const STATUSES = ['applied', 'shortlisted', 'assessment', 'interview', 'offer', 'rejected', 'position_closed', 'withdrawn', 'no_response'] as const
 export type Status = (typeof STATUSES)[number]
@@ -218,9 +218,12 @@ export const byDefaultOrder = (a: Application, b: Application) =>
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 // One formatter for all dates: making a new one per date is most of the cost of drawing a long list.
-const DATE = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+// The demo shows India time to everyone, because its sample emails name times in IST.
+const LOCALE = demo ? 'en-IN' : undefined
+const timeZone = demo ? 'Asia/Kolkata' : undefined
+const DATE = new Intl.DateTimeFormat(LOCALE, { timeZone, day: 'numeric', month: 'short', year: 'numeric' })
 export const formatDate = (iso: string | null) => (iso ? DATE.format(new Date(iso)) : '—')
-const DATE_TIME = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+const DATE_TIME = new Intl.DateTimeFormat(LOCALE, { timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 export const formatDateTime = (iso: string) => DATE_TIME.format(new Date(iso))
 /**
  * Searches all of Gmail, Trash included, for the email's Message-ID, so the link still works after the
@@ -231,4 +234,5 @@ export function gmailLink(m: { gmail_message_id: string | null; rfc822_message_i
   if (m.rfc822_message_id) return `${base}#search/${encodeURIComponent(`in:anywhere rfc822msgid:${m.rfc822_message_id}`)}`
   return `${base}#all/${encodeURIComponent(m.gmail_message_id ?? '')}`
 }
+export const SAMPLE_EMAIL = 'Sample email, nothing to open'
 export const GMAIL_LINK_TITLE = 'Opens the email in Gmail if it still exists.'

@@ -1,4 +1,5 @@
-import { formatDate, gmailLink, GMAIL_LINK_TITLE, statusLabel, type AppEvent } from '../lib/data'
+import { formatDate, statusLabel, type AppEvent } from '../lib/data'
+import EmailLink from './EmailLink'
 
 const SOURCE = { manual: 'by you', rules: 'from email', ai: 'from email, read by AI' }
 
@@ -21,7 +22,7 @@ export default function EventList({ events, email, compact = false }: { events: 
             </details>
           )}
           {!compact && ev.gmail_message_id && (
-            <a href={gmailLink(ev, email)} title={GMAIL_LINK_TITLE} target="_blank" rel="noreferrer" className="text-muted underline">Open in Gmail</a>
+            <EmailLink mail={ev} email={email} className="text-muted underline">Open in Gmail</EmailLink>
           )}
         </li>
       ))}

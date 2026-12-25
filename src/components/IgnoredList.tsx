@@ -1,5 +1,6 @@
-import { formatDate, gmailLink, GMAIL_LINK_TITLE, updateMessages, type ReviewMessage } from '../lib/data'
+import { formatDate, updateMessages, type ReviewMessage } from '../lib/data'
 import { change, dropIgnored, fadeRows } from '../lib/store'
+import EmailLink from './EmailLink'
 import { Button } from './ui'
 
 /** Emails the AI took for "not about an application". Restoring puts them back in Needs review for good. */
@@ -25,7 +26,7 @@ export default function IgnoredList({ emails, gmailEmail }: {
             <span className="font-medium">{m.sender_domain ?? 'Unknown sender'}</span>
             <span className="text-muted">{formatDate(m.received_at)}</span>
             <span className="ml-auto flex items-center gap-2">
-              <a className="px-2 underline" target="_blank" rel="noreferrer" title={GMAIL_LINK_TITLE} href={gmailLink(m, gmailEmail)}>Open in Gmail</a>
+              <EmailLink className="px-2 underline" mail={m} email={gmailEmail}>Open in Gmail</EmailLink>
               <Button variant="outline" onClick={() => restore([m])}>Restore</Button>
             </span>
           </li>

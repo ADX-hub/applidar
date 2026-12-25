@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  formatDate, gmailLink, GMAIL_LINK_TITLE, message, updateApplications, updateMessages,
+  formatDate, message, updateApplications, updateMessages,
   type Application, type ReviewMessage,
 } from '../lib/data'
 import { canAskAi, reviewText } from '../../supabase/functions/_shared/review.ts'
+import EmailLink from './EmailLink'
 import { change, dropEmails, fadeRows, patchApps, refresh, removeApps, saveApps, setNotice } from '../lib/store'
 import { Button } from './ui'
 
@@ -112,7 +113,7 @@ export default function ReviewList({ flagged, emails, gmailEmail, canAttach, has
                 <span className="text-muted">email from {item.email.sender_domain ?? 'unknown'}, {formatDate(item.email.received_at)}</span>
                 <Reason code={item.email.review_reason} />
                 <span className="ml-auto flex flex-wrap items-center gap-2">
-                  <a className="px-2 underline" target="_blank" rel="noreferrer" title={GMAIL_LINK_TITLE} href={gmailLink(item.email, gmailEmail)}>Open in Gmail</a>
+                  <EmailLink className="px-2 underline" mail={item.email} email={gmailEmail}>Open in Gmail</EmailLink>
                   {canAskAi(item.email.review_reason) && (
                     <Button variant="outline" disabled={!hasAi || asking} title={askTitle}
                       onClick={() => ask([item.email.gmail_message_id])}>{asking ? 'Please wait…' : 'Ask AI again'}</Button>

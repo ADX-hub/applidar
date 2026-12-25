@@ -6,11 +6,15 @@ type Row = Record<string, unknown>
 type Result = { data: unknown; error: null | { message: string }; count?: number }
 
 const DAY = 86_400_000
+const HOUR = DAY / 24
+const IST = 5.5 * HOUR
+/** A full hour in India time, some days ago (or ahead), wherever the visitor is. Something of today is never still to come. */
 const ago = (days: number, hour = 10) => {
-  const d = new Date(Date.now() - days * DAY)
-  d.setHours(hour, 0, 0, 0)
-  return d.toISOString()
+  const now = Date.now()
+  const at = (Math.floor((now + IST) / DAY) - days) * DAY + hour * HOUR - IST
+  return new Date(days < 0 ? at : Math.min(at, now)).toISOString()
 }
+const weekday = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Asia/Kolkata' })
 let seq = 0
 const id = () => `demo-${++seq}`
 
@@ -87,6 +91,20 @@ function seed() {
   applications[19].deleted_at = ago(4)
   const byCompany = (c: string) => applications.filter((a) => a.company === c).map((a) => a.id as string).sort()
   const [pa, pb] = byCompany('Brightpath Logistics')
+  // The email each deadline comes from is in the history. The quoted words are made from the time itself, so they always agree.
+  const deadline = (company: string, kind: string, due_at: string, phrase: string, sentAt?: string): Row => {
+    const app = applications.find((a) => a.company === company)!
+    const mail = application_events.find((e) => e.application_id === app.id && e.event_type === kind)!
+    if (sentAt) app.status_at = mail.event_at = sentAt
+    return { id: id(), application_id: app.id, kind, due_at, phrase, state: 'open', gmail_message_id: mail.gmail_message_id, rfc822_message_id: mail.rfc822_message_id }
+  }
+  const inHours = (h: number) => new Date(Date.now() + h * HOUR).toISOString()
+  const [interview, missed] = [ago(-3, 15), ago(1, 18)]
+  const deadlines = [
+    deadline('Bluefin Analytics', 'assessment', inHours(9), 'within 48 hours', inHours(9 - 48)),
+    deadline('Northwind Labs', 'interview', interview, `scheduled for ${weekday(interview)}, 3:00 PM IST`),
+    deadline('Alder Security', 'assessment', missed, `by ${weekday(missed)}, 6:00 PM IST`),
+  ]
   const platforms: Row[] = [...DEFAULT_PLATFORMS, 'iimjobs'].map((name) => ({ id: id(), name, hidden: false, is_new: name === 'iimjobs', aliases: [] }))
   return {
     applications,
@@ -99,13 +117,7 @@ function seed() {
       { gmail_message_id: 'demo-msg-2', gmail_thread_id: null, sender_domain: 'mail.example.org', company_guess: null, received_at: ago(3), result: 'pending_ai', rfc822_message_id: null, review_reason: 'ai_limit_day', ai_ignored: false },
       { gmail_message_id: 'demo-msg-3', gmail_thread_id: null, sender_domain: 'courses.example.net', company_guess: null, received_at: ago(2), result: 'ignored', rfc822_message_id: null, review_reason: null, ai_ignored: true },
     ] as Row[],
-    deadlines: ([
-      ['Bluefin Analytics', 'assessment', 9, 'within 48 hours'], ['Northwind Labs', 'interview', 76, 'scheduled for Tuesday, 3:00 PM IST'],
-      ['Alder Security', 'assessment', -20, 'by tomorrow'],
-    ] as const).map(([company, kind, inHours, phrase], i): Row => ({
-      id: id(), application_id: byCompany(company)[0], kind, due_at: new Date(Date.now() + inHours * 3_600_000).toISOString(), phrase, state: 'open',
-      gmail_message_id: `demo-gm-d${i}`, rfc822_message_id: `demo-d${i}@mail.example`,
-    })),
+    deadlines,
     ignore_rules: [] as Row[],
     sync_runs: [
       { batch: 'demo-run-2', kind: 'sync', trigger: 'scheduled', status: 'partial', started_at: ago(0, 7), finished_at: ago(0, 7),

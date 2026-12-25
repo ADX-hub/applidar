@@ -25,15 +25,15 @@ function Nav() {
   )
 }
 
-/** Shown when a change could not be saved, on any page. */
+/** A short message on any page, mostly that a change could not be saved. */
 function Notice() {
-  const text = useNotice()
-  if (!text) return null
+  const notice = useNotice()
+  if (!notice) return null
   return (
     <div className="fixed inset-x-4 bottom-4 z-10 mx-auto max-w-xl rounded-md bg-surface shadow-lg">
-      <Alert>
+      <Alert tone={notice.tone}>
         <span className="flex items-center gap-3">
-          <span className="flex-1">{text}</span>
+          <span className="flex-1">{notice.text}</span>
           <button type="button" className="underline" onClick={() => setNotice(null)}>Close</button>
         </span>
       </Alert>

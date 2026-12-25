@@ -2,9 +2,10 @@ import { memo, startTransition, useCallback, useEffect, useMemo, useState } from
 import { Link } from 'react-router-dom'
 import { downloadCsv, toCsv } from '../lib/csv'
 import {
-  byDefaultOrder, formatDate, gmailLink, GMAIL_LINK_TITLE, STATUSES, statusLabel,
+  byDefaultOrder, formatDate, STATUSES, statusLabel,
   type Application, type LatestEmail, type Platform,
 } from '../lib/data'
+import EmailLink from './EmailLink'
 import { lastChange } from '../lib/merge'
 import { fadeRows, saveApps, trashApps } from '../lib/store'
 import StarButton from './StarButton'
@@ -41,9 +42,8 @@ const Row = memo(function Row({ a, n, mail, gmailEmail, checked, onToggle }: {
       <td className="px-2 py-2 whitespace-nowrap">{formatDate(lastChange(a))}</td>
       <td className="px-2 py-1">
         {mail && (
-          <a href={gmailLink(mail, gmailEmail)} target="_blank" rel="noreferrer" title={GMAIL_LINK_TITLE}
-            aria-label={`Open the latest email about ${a.company} in Gmail`}
-            className="inline-flex rounded-md p-1.5 text-muted hover:bg-bg hover:text-ink"><MailIcon /></a>
+          <EmailLink mail={mail} email={gmailEmail} label={`Open the latest email about ${a.company} in Gmail`}
+            className="inline-flex rounded-md p-1.5 text-muted hover:bg-bg hover:text-ink"><MailIcon /></EmailLink>
         )}
       </td>
     </tr>

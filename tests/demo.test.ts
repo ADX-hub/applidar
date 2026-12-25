@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDemoClient } from '../src/lib/demo'
+import { findDeadlines } from '../supabase/functions/_shared/deadlines.ts'
 
 type App = { id: string; company: string; status: string; status_at: string; applied_at: string }
 
@@ -47,5 +48,41 @@ describe('demo client', () => {
     const { error } = await createDemoClient().functions.invoke('google-oauth', { body: { action: 'start' } })
     const body = await (error as unknown as { context: Response }).context.json()
     expect(body.error).toMatch(/demo/i)
+  })
+})
+
+describe('demo deadlines', () => {
+  const TZ = process.env.TZ
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetModules(); if (TZ === undefined) delete process.env.TZ; else process.env.TZ = TZ })
+  type Line = Record<string, string>
+
+  // Every hour of a week, so every weekday and both sides of midnight in India and elsewhere.
+  it.each(['Asia/Kolkata', 'America/Los_Angeles', 'Pacific/Kiritimati', 'UTC'])('match their quoted text for a visitor in %s', async (zone) => {
+    process.env.TZ = zone
+    vi.stubGlobal('window', { location: { search: '?demo' } })
+    vi.stubGlobal('sessionStorage', { getItem: () => '1', setItem() {} })
+    vi.resetModules()
+    const { formatDateTime } = await import('../src/lib/data')
+    const { calendarLink } = await import('../src/lib/deadlines')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    for (let h = 0; h < 168; h++) {
+      const now = Date.UTC(2026, 11, 28, h, 29, 30)
+      vi.setSystemTime(now)
+      const db = createDemoClient()
+      const deadlines = (await db.from('deadlines').select('*')).data as Line[]
+      const events = (await db.from('application_events').select('*')).data as Line[]
+      expect(deadlines.map((d) => Date.parse(d.due_at) > now)).toEqual([true, true, false])
+      for (const d of deadlines) {
+        // Read by the app itself, an email with these words gives this very time.
+        const sent = new Date(events.find((e) => e.gmail_message_id === d.gmail_message_id)!.event_at)
+        expect(sent.getTime()).toBeLessThan(now)
+        const text = d.kind === 'interview' ? `Your interview is ${d.phrase}.` : `Please complete the assessment ${d.phrase}.`
+        const found = findDeadlines({ from: 'a@example.com', subject: 'Next step', text, links: [] }, sent, d.kind as 'interview')
+        expect(found.map((f) => f.due.toISOString()), `${text} sent ${sent.toISOString()}`).toEqual([d.due_at])
+        const named = /(\w{3})\w*day, (\d+:00) (PM) IST/.exec(d.phrase)
+        if (named) expect(formatDateTime(d.due_at)).toMatch(new RegExp(`^${named[1]}.*${named[2]}\\s${named[3]}\\sIST$`, 'i'))
+      }
+      expect(calendarLink(deadlines[0] as never, 'X', 'demo@example.com')).not.toMatch(/mail\.google|authuser/)
+    }
   })
 })
