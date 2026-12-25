@@ -33,7 +33,7 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - Key guides: `src/lib/guides.ts`.
 - Tested with fake provider and Gmail replies on the real migrations, and clicked through in a browser in demo mode. No real AI key has been used with any provider.
 
-2026-12-25: sync summary, review reasons and "Ignored by AI" built, 216 tests pass, clicked through in demo mode. **Not live yet:** migration `20261225000001_sync_summary.sql` must be pushed first, then the functions deployed; the new frontend can't load its data before that.
+2026-12-25: sync summary, review reasons and "Ignored by AI" built, 216 tests pass, clicked through in demo mode. Migration `20261225000001_sync_summary.sql` pushed 2026-12-25. **Functions not deployed yet:** until then syncs run the old code, without summaries, exact reasons or the Indeed fix.
 - `sync_runs.summary` holds counts per run; slices of one re-scan share `batch`. Reason codes and their texts: `_shared/review.ts`. Restored emails are never ignored automatically again.
 - Fixed (committed, live once the functions are deployed): Indeed confirmations name the employer only in the HTML part. `readEmail` (`_shared/rules.ts`) reads the HTML part when the plain text lacks the company or role; `_shared/html.ts` leaves out scripts, styles and hidden text.
 - "Your application expired" is Position closed; a Wellfound email listing several expired applications goes to Needs review.
