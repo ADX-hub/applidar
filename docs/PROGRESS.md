@@ -70,7 +70,7 @@ Deployed 2026-12-26: site to https://applidar.pages.dev and the four functions; 
 
 Link previews: Open Graph and Twitter tags in `index.html`, picture `public/og.png` (1200×630, made from the demo dashboard). They name the full address, so change them when the address changes. LinkedIn keeps an old card for some days; its Post Inspector refreshes it.
 
-Next: the user decides when to make the repo public, and about a licence.
+2026-12-26: the repo is public (https://github.com/ADX-hub/applidar), and the landing page links to it. Next: the user decides about a licence.
 
 ## Private data and git
 2026-12-26: the history was rewritten before the first GitHub push. Real employer names, close copies of email wording, job IDs and distinctive job titles were replaced with invented ones in every commit. Dates, messages and order are unchanged; commit IDs are new.

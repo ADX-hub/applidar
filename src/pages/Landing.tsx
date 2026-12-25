@@ -21,6 +21,8 @@ export default function Landing() {
       </main>
       <footer className="text-sm text-muted">
         Built by <a href="https://www.linkedin.com/in/abhishek-debnath-adx" target="_blank" rel="noreferrer" className="underline">Abhishek Debnath</a>
+        {' · '}
+        <a href="https://github.com/ADX-hub/applidar" target="_blank" rel="noreferrer" className="underline">View the code on GitHub</a>
       </footer>
     </div>
   )
