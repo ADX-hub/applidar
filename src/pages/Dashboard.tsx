@@ -3,27 +3,30 @@ import { Link } from 'react-router-dom'
 import ApplicationForm from '../components/ApplicationForm'
 import ApplicationsTable from '../components/ApplicationsTable'
 import DuplicatesList from '../components/DuplicatesList'
+import IgnoredList from '../components/IgnoredList'
 import PlatformChart from '../components/PlatformChart'
 import { AttachDialog, IgnoreDialog } from '../components/ReviewDialogs'
 import ReviewList from '../components/ReviewList'
 import SuggestionsList from '../components/SuggestionsList'
 import SyncBar from '../components/SyncBar'
 import { Alert, Card } from '../components/ui'
+import { askAgain } from '../lib/ai'
 import { useCounts, withCount } from '../lib/counts'
 import {
-  check, loadApplications, loadDuplicates, loadIntegrations, loadLatestEmails, loadPlatforms, loadReview, loadSuggestions, message,
+  check, loadAiIgnored, loadApplications, loadDuplicates, loadIntegrations, loadLatestEmails, loadPlatforms, loadReview, loadSuggestions, message,
   setMessageResult, STATUSES, statusLabel, type Application, type DuplicatePair, type Integrations, type LatestEmail,
   type Platform, type ReviewMessage, type Suggestion,
 } from '../lib/data'
 import { supabase } from '../lib/supabase'
 
-export type Tab = 'applications' | 'review' | 'duplicates' | 'suggestions'
+export type Tab = 'applications' | 'review' | 'duplicates' | 'suggestions' | 'ignored'
 
 export default function Dashboard({ tab }: { tab: Tab }) {
   const { refresh } = useCounts()
   const [apps, setApps] = useState<Application[] | null>(null)
   const [latest, setLatest] = useState<Map<string, LatestEmail>>(new Map())
   const [review, setReview] = useState<ReviewMessage[]>([])
+  const [ignored, setIgnored] = useState<ReviewMessage[]>([])
   const [pairs, setPairs] = useState<DuplicatePair[]>([])
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [platforms, setPlatforms] = useState<Platform[]>([])
@@ -35,8 +38,8 @@ export default function Dashboard({ tab }: { tab: Tab }) {
 
   const load = useCallback(async () => {
     try {
-      const [a, r, i, l, d, p, s] = await Promise.all([
-        loadApplications(), loadReview(), loadIntegrations(), loadLatestEmails(), loadDuplicates(), loadPlatforms(), loadSuggestions(),
+      const [a, r, i, l, d, p, s, g] = await Promise.all([
+        loadApplications(), loadReview(), loadIntegrations(), loadLatestEmails(), loadDuplicates(), loadPlatforms(), loadSuggestions(), loadAiIgnored(),
       ])
       setApps(a)
       setReview(r)
@@ -45,6 +48,7 @@ export default function Dashboard({ tab }: { tab: Tab }) {
       setPairs(d)
       setPlatforms(p)
       setSuggestions(s)
+      setIgnored(g)
       setError('')
       await refresh()
     } catch (e) {
@@ -54,7 +58,7 @@ export default function Dashboard({ tab }: { tab: Tab }) {
   useEffect(() => { void load() }, [load])
 
   const act = async (fn: () => Promise<unknown>) => {
-    try { await fn(); await load() } catch (e) { setError(message(e)) }
+    try { await fn(); await load() } catch (e) { await load(); setError(message(e)) }
   }
 
   async function saved(app: Application) {
@@ -111,11 +115,15 @@ export default function Dashboard({ tab }: { tab: Tab }) {
         <Link role="tab" aria-selected={tab === 'suggestions'} to="/suggestions" className={tabClass(tab === 'suggestions')}>
           {withCount('Suggested changes', suggestions.length)}
         </Link>
+        <Link role="tab" aria-selected={tab === 'ignored'} to="/ignored" className={tabClass(tab === 'ignored')}>
+          {withCount('Ignored by AI', ignored.length)}
+        </Link>
       </div>
 
       {tab === 'review' && (
         <Card>
           <ReviewList flagged={flagged} emails={review} gmailEmail={gmailEmail} canAttach={apps.length > 0} act={act}
+            hasAi={!!integrations.ai} onAsk={(ids) => askAgain(ids, load)}
             onAdd={(m) => setForm({ initial: { company: m.company_guess ?? '', applied_at: m.received_at ?? undefined }, from: m })}
             onAttach={setAttach} onIgnore={setIgnore} />
         </Card>
@@ -126,6 +134,7 @@ export default function Dashboard({ tab }: { tab: Tab }) {
       {tab === 'suggestions' && (
         <Card><SuggestionsList suggestions={suggestions} apps={apps} gmailEmail={gmailEmail} act={act} /></Card>
       )}
+      {tab === 'ignored' && <Card><IgnoredList emails={ignored} gmailEmail={gmailEmail} act={act} /></Card>}
       {tab === 'applications' && (
         <>
           <Card title="Applications by platform"><PlatformChart apps={apps} /></Card>

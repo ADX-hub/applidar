@@ -485,7 +485,7 @@ test('the estimate before "Check everything"', () => {
 test('the round 3 migrations leave existing data as it is', async () => {
   let before: unknown
   const read = async (d: PGlite) => (await Promise.all(['applications', 'application_events', 'ai_credentials', 'platforms', 'duplicate_pairs', 'processed_messages']
-    .map((t) => d.query<Record<string, unknown>>(`select * from ${t} order by 1, 2, 3`)))).map((r) => r.rows.map(({ ai_task: _t, ai_read: _r, ...row }) => row))
+    .map((t) => d.query<Record<string, unknown>>(`select * from ${t} order by 1, 2, 3`)))).map((r) => r.rows.map(({ ai_task: _t, ai_read: _r, review_reason: _w, ai_ignored: _i, ...row }) => row))
   const d = await createDb({
     before: '20261224000001',
     seed: async (d) => {

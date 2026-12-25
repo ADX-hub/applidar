@@ -1,4 +1,5 @@
 import type { ProviderName } from '../../supabase/functions/_shared/providers.ts'
+import { addSummaries, REVIEW_RESULTS, type Summary } from '../../supabase/functions/_shared/review.ts'
 import { supabase } from './supabase'
 
 export const STATUSES = ['applied', 'shortlisted', 'assessment', 'interview', 'offer', 'rejected', 'position_closed', 'withdrawn', 'no_response'] as const
@@ -29,6 +30,7 @@ export interface Application {
   next_action_date: string | null
   notes: string | null
   needs_review: boolean
+  review_reason: string | null
   user_edited: string[]
   starred: boolean
   status_manual: boolean
@@ -67,6 +69,7 @@ export interface ReviewMessage {
   company_guess: string | null
   received_at: string | null
   rfc822_message_id: string | null
+  review_reason: string | null
 }
 export interface Integrations {
   google: { email: string; status: 'active' | 'needs_reconnect'; last_synced_at: string | null } | null
@@ -74,7 +77,7 @@ export interface Integrations {
 }
 
 export const APP_COLUMNS =
-  'id, company, job_title, location, work_mode, platform, ats, applied_at, status, status_at, job_url, requisition_id, recruiter_name, recruiter_email, next_action_date, notes, needs_review, user_edited, starred, status_manual, deleted_at'
+  'id, company, job_title, location, work_mode, platform, ats, applied_at, status, status_at, job_url, requisition_id, recruiter_name, recruiter_email, next_action_date, notes, needs_review, review_reason, user_edited, starred, status_manual, deleted_at'
 
 export function check<T>(r: { data: T; error: unknown }): T {
   if (r.error) throw new Error('Could not load or save your data. Please try again.')
@@ -109,10 +112,43 @@ export async function loadLatestEmails() {
   }
 }
 
+const MESSAGE_COLUMNS = 'gmail_message_id, gmail_thread_id, sender_domain, company_guess, received_at, rfc822_message_id, review_reason'
+/** Emails that need the user or still wait for the AI. */
 export const loadReview = async () =>
-  check(await supabase.from('processed_messages')
-    .select('gmail_message_id, gmail_thread_id, sender_domain, company_guess, received_at, rfc822_message_id')
-    .eq('result', 'needs_review').order('received_at', { ascending: false }).limit(200)) as ReviewMessage[]
+  check(await supabase.from('processed_messages').select(MESSAGE_COLUMNS)
+    .in('result', REVIEW_RESULTS).not('review_reason', 'is', null).order('received_at', { ascending: false }).limit(200)) as ReviewMessage[]
+
+export const loadAiIgnored = async () =>
+  check(await supabase.from('processed_messages').select(MESSAGE_COLUMNS)
+    .eq('result', 'ignored').eq('ai_ignored', true).order('received_at', { ascending: false }).limit(200)) as ReviewMessage[]
+
+export interface SyncReport extends Summary {
+  kind: 'sync' | 'rescan' | 'check'
+  daily: boolean
+  finished_at: string | null
+  running: boolean
+  failed: boolean
+  error: string | null
+}
+interface SyncRun {
+  batch: string; kind: SyncReport['kind']; trigger: string; status: string; error_message: string | null
+  started_at: string; finished_at: string | null; summary: Partial<Summary> | null
+}
+/** The latest syncs and re-scans, newest first, with the slices of a long one added up. */
+export async function loadSyncReports(): Promise<SyncReport[]> {
+  const runs = check(await supabase.from('sync_runs')
+    .select('batch, kind, trigger, status, error_message, started_at, finished_at, summary')
+    .not('batch', 'is', null).order('started_at', { ascending: false }).limit(60)) as SyncRun[]
+  const batches = new Map<string, SyncRun[]>()
+  for (const r of runs) batches.set(r.batch, [r, ...(batches.get(r.batch) ?? [])]) // oldest first inside a batch
+  // The oldest batch may be cut off by the limit.
+  const list = [...batches.values()].slice(0, runs.length === 60 && batches.size > 1 ? -1 : undefined)
+  return list.slice(0, 5).map((slices) => {
+    const last = slices[slices.length - 1]
+    return { ...addSummaries(slices.map((s) => s.summary ?? {})), kind: last.kind, daily: last.trigger === 'scheduled',
+      finished_at: last.finished_at, running: last.status === 'running', failed: last.status === 'error', error: last.error_message }
+  })
+}
 
 export const loadIntegrations = async () => check(await supabase.rpc('my_integrations')) as Integrations
 
@@ -153,7 +189,7 @@ export async function updateApplications(ids: string[], values: Partial<Applicat
     check(await supabase.from('applications').update(values).in('id', ids.slice(i, i + 100)))
   }
 }
-export async function updateMessages(ids: string[], result: 'ignored' | 'deleted_by_user') {
+export async function updateMessages(ids: string[], result: 'ignored' | 'deleted_by_user' | 'needs_review' | 'pending') {
   for (let i = 0; i < ids.length; i += 100) {
     check(await supabase.from('processed_messages').update({ result }).in('gmail_message_id', ids.slice(i, i + 100)))
   }

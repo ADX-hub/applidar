@@ -50,6 +50,7 @@ export default function App() {
             <Route path="/review" element={<Dashboard tab="review" />} />
             <Route path="/duplicates" element={<Dashboard tab="duplicates" />} />
             <Route path="/suggestions" element={<Dashboard tab="suggestions" />} />
+            <Route path="/ignored" element={<Dashboard tab="ignored" />} />
             <Route path="/applications/:id" element={<ApplicationDetail />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/oauth/google" element={<GoogleCallback />} />

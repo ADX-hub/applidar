@@ -33,6 +33,10 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - Key guides: `src/lib/guides.ts`.
 - Tested with fake provider and Gmail replies on the real migrations, and clicked through in a browser in demo mode. No real AI key has been used with any provider.
 
+2026-12-25: sync summary, review reasons and "Ignored by AI" built, 187 tests pass, clicked through in demo mode. **Not live yet:** migration `20261225000001_sync_summary.sql` must be pushed first, then the functions deployed; the new frontend can't load its data before that.
+- `sync_runs.summary` holds counts per run; slices of one re-scan share `batch`. Reason codes and their texts: `_shared/review.ts`. Restored emails are never ignored automatically again.
+- Found: Indeed confirmations name the employer only in the HTML part, but `toEmail` uses the plain-text part when it has more than 40 characters, so neither the rules nor the AI can see it. Not fixed yet.
+
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
 ## Next (in order)

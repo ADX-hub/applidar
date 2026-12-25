@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import AiCard, { type Note } from '../components/AiCard'
 import AiModeCard from '../components/AiModeCard'
 import KeyGuides from '../components/KeyGuides'
+import SyncSummary from '../components/SyncSummary'
 import { PlatformsCard, RecentlyDeletedCard, TrackingCard } from '../components/SettingsSections'
 import { Alert, Button, Card, Field, Select } from '../components/ui'
 import { confirmCheck, runCheck, type AiMode, type SyncResult } from '../lib/ai'
@@ -15,6 +16,7 @@ export default function Settings() {
   const [mode, setMode] = useState<AiMode>('unclear')
   const [thenCheck, setThenCheck] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [slices, setSlices] = useState(0)
   const [note, setNote] = useState<Note | null>(null)
 
   const load = useCallback(async () => {
@@ -40,6 +42,7 @@ export default function Settings() {
     let matched = 0
     for (let first = true; ; first = false) {
       const r = await callFunction<SyncResult>('sync', { mode: 'rescan', start: first })
+      setSlices((n) => n + 1)
       processed += r.processed
       matched += r.matched
       const summary = `Re-scan: ${processed} emails read again, ${matched} applications updated.`
@@ -68,6 +71,7 @@ export default function Settings() {
     <div className="max-w-2xl space-y-5">
       <h1 className="text-xl font-semibold">Settings</h1>
       {note && <Alert tone={note.tone}>{note.text}</Alert>}
+      <SyncSummary version={`${slices} ${busy}`} />
 
       <Card title="Gmail">
         <div className="space-y-3 text-sm">

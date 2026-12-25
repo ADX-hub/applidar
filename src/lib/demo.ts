@@ -66,7 +66,7 @@ function seed() {
       starred: status === 'interview' || status === 'offer', status_manual: status === 'offer' || status === 'withdrawn', deleted_at: null,
       user_edited: manual ? ['company', 'job_title', 'platform', 'applied_at'] : [],
       applied_at: ago(applied), status_at: ago(changed, 15), job_url: null, requisition_id: null,
-      recruiter_name: null, recruiter_email: null, notes: null, needs_review: false,
+      recruiter_name: null, recruiter_email: null, notes: null, needs_review: false, review_reason: null,
       next_action_date: status === 'interview' ? ago(-3).slice(0, 10) : null,
     })
     const none = { gmail_message_id: null, rfc822_message_id: null }
@@ -82,7 +82,7 @@ function seed() {
     }
   }
   // One unclear result, so the review list has something in it.
-  applications[3].needs_review = true
+  Object.assign(applications[3], { needs_review: true, review_reason: 'two_matches' })
   // One application in Recently deleted.
   applications[19].deleted_at = ago(4)
   const byCompany = (c: string) => applications.filter((a) => a.company === c).map((a) => a.id as string).sort()
@@ -95,10 +95,18 @@ function seed() {
     duplicate_pairs: [{ app_a: pa, app_b: pb, status: 'open', created_at: ago(3),
       reason: 'Same company and job title, applied through LinkedIn and Company website' }] as Row[],
     processed_messages: [
-      { gmail_message_id: 'demo-msg-1', gmail_thread_id: null, sender_domain: 'careers.example.com', company_guess: 'Fernbrook Energy', received_at: ago(1), result: 'needs_review', rfc822_message_id: null },
-      { gmail_message_id: 'demo-msg-2', gmail_thread_id: null, sender_domain: 'mail.example.org', company_guess: null, received_at: ago(3), result: 'needs_review', rfc822_message_id: null },
+      { gmail_message_id: 'demo-msg-1', gmail_thread_id: null, sender_domain: 'careers.example.com', company_guess: 'Fernbrook Energy', received_at: ago(1), result: 'needs_review', rfc822_message_id: null, review_reason: 'ai_no_status', ai_ignored: false },
+      { gmail_message_id: 'demo-msg-2', gmail_thread_id: null, sender_domain: 'mail.example.org', company_guess: null, received_at: ago(3), result: 'pending_ai', rfc822_message_id: null, review_reason: 'ai_limit_day', ai_ignored: false },
+      { gmail_message_id: 'demo-msg-3', gmail_thread_id: null, sender_domain: 'courses.example.net', company_guess: null, received_at: ago(2), result: 'ignored', rfc822_message_id: null, review_reason: null, ai_ignored: true },
     ] as Row[],
     ignore_rules: [] as Row[],
+    sync_runs: [
+      { batch: 'demo-run-2', kind: 'sync', trigger: 'scheduled', status: 'partial', started_at: ago(0, 7), finished_at: ago(0, 7),
+        error_message: 'Free AI limit reached for today, will continue on the next sync.',
+        summary: { added: 2, updated: 3, unchanged: 0, ignored: 6, ignored_ai: 1, review: 1, waiting_ai: 1, read_rules: 14, sent_ai: 4, filled: 0, suggested: 0, remaining: 0 } },
+      { batch: 'demo-run-1', kind: 'rescan', trigger: 'manual', status: 'success', started_at: ago(1), finished_at: ago(1), error_message: null,
+        summary: { added: 0, updated: 4, unchanged: 38, ignored: 1, ignored_ai: 0, review: 2, waiting_ai: 0, read_rules: 45, sent_ai: 5, filled: 0, suggested: 0, remaining: 0 } },
+    ] as Row[],
     ai_suggestions: ([
       ['Orchid Health', 'job_title', 'Full Stack Developer', 'Full Stack Developer (React)', 'AI (gpt-oss-120b), 92% sure: "Full Stack Developer (React) role"'],
       ['Orchid Health', 'status', 'applied', 'shortlisted', 'AI (gpt-oss-120b), 84% sure: "a short screening call"'],
@@ -158,6 +166,8 @@ class Query implements PromiseLike<Result> {
       out = this.rows.filter(match)
       for (const r of out) {
         if (this.values.status && this.values.status !== r.status) Object.assign(r, { status_at: now, status_manual: true })
+        // Like the review_state trigger.
+        if (r.result === 'ignored' && this.values.result === 'needs_review') Object.assign(r, { ai_ignored: false, review_reason: 'restored' })
         Object.assign(r, this.values)
       }
     } else if (this.op === 'delete') {

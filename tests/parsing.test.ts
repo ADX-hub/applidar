@@ -116,7 +116,7 @@ test.each<[string, unknown]>([
   ['no company', { ...good, company: '  ' }],
   ['company not in the email', { ...good, company: 'Initech' }],
 ])('AI output rejected: %s', (_n, output) => {
-  expect(run(output)).toEqual({ kind: 'invalid' })
+  expect(run(output)).toMatchObject({ kind: 'invalid' })
 })
 
 test('AI output: details that are not in the email are dropped', () => {
@@ -135,7 +135,7 @@ test('prompt injection: output of a hijacked model is rejected or held for the u
     { ...good, company: 'Evil Hiring', update_all: true },
     [good, good],
     { ...good, company: 'Globex' },
-  ]) expect(run(hijacked, f.injection)).toEqual({ kind: 'invalid' })
+  ]) expect(run(hijacked, f.injection)).toMatchObject({ kind: 'invalid' })
   // Worst case: perfectly formed, naming a company the attacker put in the email. The offer is still held.
   const r = run({ ...good, company: 'Acme Corp', confidence: 1 }, f.injection)
   expect(r.kind === 'match' && needsHold({ ...r.data, platform: 'x', ats: null, job_url: null })).toBe(true)

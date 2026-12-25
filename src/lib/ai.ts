@@ -1,5 +1,5 @@
 import { estimate, plural } from '../../supabase/functions/_shared/providers.ts'
-import { check, type Integrations } from './data'
+import { check, updateMessages, type Integrations } from './data'
 import { callFunction, supabase } from './supabase'
 
 export type AiMode = 'unclear' | 'fill' | 'check'
@@ -8,6 +8,18 @@ export const AI_MODES: { id: AiMode; label: string; text: string }[] = [
   { id: 'fill', label: 'Also fill gaps', text: 'Also sends the emails of applications with a missing job title or platform, or an unclear result. Fills only what is empty or unclear, never anything you typed.' },
   { id: 'check', label: 'Check everything (suggestions)', text: 'Lets the AI re-read the emails behind all applications when you start it. Where it disagrees you get a suggested change to accept or reject; nothing changes by itself.' },
 ]
+
+/** Sends emails in Needs review to the AI again. They stay listed until it has answered. */
+export async function askAgain(ids: string[], onSlice: () => Promise<void>) {
+  await updateMessages(ids, 'pending')
+  for (;;) {
+    const r = await callFunction<SyncResult>('sync', {})
+    await onSlice()
+    if (r.needsReconnect) throw new Error('Reconnect Gmail to continue.')
+    if (r.warning) throw new Error(r.warning)
+    if (r.remaining === 0 || r.processed === 0) return
+  }
+}
 
 export interface SyncResult {
   processed: number

@@ -100,7 +100,7 @@ const squash = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}
 export type AiResult =
   | { kind: 'match'; data: Omit<Extraction, 'platform' | 'ats' | 'job_url'>; evidence: string | null; platform: string | null }
   | { kind: 'ignore' }
-  | { kind: 'invalid' }
+  | { kind: 'invalid'; why: 'ai_unusable' | 'ai_no_company' | 'ai_unsure_company' | 'ai_no_status'; company?: string }
 
 /** Validates raw model output. Values that don't literally occur in the email are never accepted. */
 export function parseAiOutput(raw: string, email: Email): AiResult {
@@ -108,17 +108,18 @@ export function parseAiOutput(raw: string, email: Email): AiResult {
   try {
     json = JSON.parse(raw)
   } catch {
-    return { kind: 'invalid' }
+    return { kind: 'invalid', why: 'ai_unusable' }
   }
   const parsed = AiOutput.safeParse(json)
-  if (!parsed.success) return { kind: 'invalid' }
+  if (!parsed.success) return { kind: 'invalid', why: 'ai_unusable' }
   const { is_job_related, event_type, company, evidence, platform, ...rest } = parsed.data
   if (!is_job_related) return { kind: 'ignore' }
 
   const haystack = squash(`${email.from} ${email.subject} ${email.text}`)
   const grounded = (v: string | null) => (v && squash(v) && haystack.includes(squash(v)) ? v : null)
   const realCompany = grounded(company)
-  if (!event_type || !realCompany) return { kind: 'invalid' }
+  if (!realCompany) return { kind: 'invalid', why: company ? 'ai_unsure_company' : 'ai_no_company' }
+  if (!event_type) return { kind: 'invalid', why: 'ai_no_status', company: realCompany }
   return {
     kind: 'match',
     data: {

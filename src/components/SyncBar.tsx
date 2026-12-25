@@ -4,10 +4,12 @@ import type { SyncResult } from '../lib/ai'
 import { message, type Integrations } from '../lib/data'
 import { connectGmail } from '../lib/google'
 import { callFunction } from '../lib/supabase'
+import SyncSummary from './SyncSummary'
 import { Alert, Button } from './ui'
 
 export default function SyncBar({ integrations, onSynced }: { integrations: Integrations; onSynced: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
+  const [slices, setSlices] = useState(0)
   const [note, setNote] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null)
   const google = integrations.google
 
@@ -26,6 +28,7 @@ export default function SyncBar({ integrations, onSynced }: { integrations: Inte
         filled += r.filled
         suggested += r.suggested
         await onSynced()
+        setSlices((n) => n + 1)
         const summary = `${processed} emails checked, ${matched} job updates saved.${filled ? ` AI filled gaps in ${filled}.` : ''}${suggested ? ` ${suggested} suggested changes.` : ''}`
         if (r.needsReconnect) break // the banner below takes over
         // Stop on problems, and if a round makes no progress.
@@ -39,6 +42,7 @@ export default function SyncBar({ integrations, onSynced }: { integrations: Inte
     } catch (e) {
       setNote({ tone: 'error', text: message(e) })
       await onSynced()
+      setSlices((n) => n + 1)
     }
     setBusy(false)
   }
@@ -67,6 +71,7 @@ export default function SyncBar({ integrations, onSynced }: { integrations: Inte
         </div>
       )}
       {note && <Alert tone={note.tone}>{note.text}</Alert>}
+      <SyncSummary version={`${slices} ${google?.last_synced_at}`} />
     </div>
   )
 }

@@ -7,6 +7,7 @@ import { env, HttpError, must, type Admin } from './http.ts'
 import { isIgnoredByUser, type IgnoreRule } from './ignore.ts'
 import { findApplication, type AppRow } from './match.ts'
 import { PROVIDER_INFO, type ProviderName } from './providers.ts'
+import { emptySummary, type ReviewReason, type Summary } from './review.ts'
 import { parseSender, parseWithRules, sourceOf } from './rules.ts'
 
 const COOLDOWN_MS = 2 * 60_000
@@ -14,6 +15,7 @@ const BATCH = 20
 const MAX_ATTEMPTS = 3
 const AI_WAIT_MS = 100_000 // from the start of a run: later than this, don't wait for a per-minute AI limit
 const AI_WAITS = 3 // for one email
+const SLICE_GAP_MS = 60_000 // the browser asks for the next slice right away; later than this is a new sync
 const LOCK_SECONDS = 170 // longer than the 150 s function limit, so a crashed run unlocks itself
 const OVERLAP_MS = 24 * 3600_000 // re-list one extra day; the ledger removes duplicates
 const STALE_NOTE = 'Re-scan: this email no longer looks like an application. Delete this application if it is not one.'
@@ -27,6 +29,7 @@ export interface SyncResult {
   suggested: number
   needsReconnect: boolean
   warning: string | null
+  summary: Summary
 }
 
 interface Ai { label: string; free: boolean; generate(input: string): Promise<string> }
@@ -37,6 +40,8 @@ interface Ctx {
   rescan: boolean
   ai: Ai | null
   aiPaused: boolean
+  /** Why it was paused, shown on the emails that wait. */
+  pausedFor: ReviewReason
   /** Wait for a per-minute AI limit only until then. */
   waitUntil: number
   /** The browser calls again right away, so end this slice instead of giving up on AI. */
@@ -46,7 +51,13 @@ interface Ctx {
   result: SyncResult
 }
 type AiMatch = Extract<AiResult, { kind: 'match' }>
-interface Row { gmail_message_id: string; attempts: number; result: string }
+interface Row { gmail_message_id: string; attempts: number; result: string; review_reason: string | null }
+
+/** What an email can change in an application. Compared before and after, for the summary. */
+const COMPARED = ['company', 'job_title', 'location', 'work_mode', 'platform', 'ats', 'status', 'job_url', 'requisition_id',
+  'recruiter_name', 'recruiter_email', 'applied_at'] as const
+const SAVED_COLUMNS = `id, deleted_at, needs_review, ${COMPARED.join(', ')}`
+type SavedApp = AppRow & Record<(typeof COMPARED)[number], string | null> & { needs_review: boolean }
 
 /** Adds every matching message id to the ledger as 'pending'. Ids already there are left alone. */
 async function listNewMessages(admin: Admin, userId: string, token: string, after: Date, rules: IgnoreRule[]) {
@@ -74,7 +85,9 @@ async function loadAi(admin: Admin, userId: string): Promise<Ai | null> {
 async function askAi(ctx: Ctx, input: string) {
   for (let waits = 0; ; waits++) {
     try {
-      return await ctx.ai!.generate(input)
+      const out = await ctx.ai!.generate(input)
+      ctx.result.summary.sent_ai++
+      return out
     } catch (e) {
       const wait = e instanceof AiError ? e.retryAfterMs : null
       if (!wait || waits >= AI_WAITS || Date.now() + wait > ctx.waitUntil) throw e
@@ -92,6 +105,7 @@ function pauseAi(ctx: Ctx, e: AiError) {
   ctx.result.warning = e.kind !== 'rate_limit' ? e.message
     : e.retryAfterMs ? 'The AI allows only a few emails a minute. The rest will continue on the next sync.'
     : ctx.ai?.free ? 'Free AI limit reached for today, will continue on the next sync.' : e.message
+  ctx.pausedFor = e.kind !== 'rate_limit' ? 'ai_waiting' : e.retryAfterMs ? 'ai_limit_minute' : 'ai_limit_day'
   ctx.ai = null
   ctx.aiPaused = true
 }
@@ -105,12 +119,13 @@ async function saveEvent(ctx: Ctx, msg: GmailMessage, email: Email, data: Extrac
   const { admin, userId } = ctx
   const eventAt = new Date(Number(msg.internalDate))
   const apps = must(await admin.from('applications')
-    .select('id, company, job_title, job_url, requisition_id, applied_at, platform, deleted_at')
-    .eq('user_id', userId).order('applied_at', { ascending: false }).limit(1000)) as AppRow[]
+    .select(SAVED_COLUMNS)
+    .eq('user_id', userId).order('applied_at', { ascending: false }).limit(1000)) as unknown as SavedApp[]
   const thread = must(await admin.from('application_events').select('application_id')
     .eq('user_id', userId).eq('gmail_thread_id', msg.threadId)) as { application_id: string }[]
   const { roles, ...rest } = data
   const titles = roles?.length ? roles : [data.job_title]
+  const { summary } = ctx.result
   for (const [part, job_title] of titles.entries()) {
     const one = { ...rest, job_title }
     const match = findApplication(apps, thread.map((t) => t.application_id), one, eventAt)
@@ -127,9 +142,19 @@ async function saveEvent(ctx: Ctx, msg: GmailMessage, email: Email, data: Extrac
       p_rfc822: email.messageId ?? null,
       p_rescan: ctx.rescan,
     })) as string | null
-    if (id && !apps.some((a) => a.id === id)) {
-      apps.push({ id, company: one.company, job_title, job_url: one.job_url, requisition_id: one.requisition_id,
-        applied_at: eventAt.toISOString(), platform: one.platform })
+    if (!id) continue
+    const before = apps.find((a) => a.id === id)
+    const after = must(await admin.from('applications').select(SAVED_COLUMNS).eq('user_id', userId).eq('id', id).single()) as unknown as SavedApp
+    if (!before) {
+      summary.added++
+      apps.push(after)
+    } else if (!before.deleted_at && (!ctx.rescan || COMPARED.some((c) => before[c] !== after[c]))) summary.updated++
+    else summary.unchanged++
+    if (after.needs_review && !before?.needs_review) {
+      summary.review++
+      const why: ReviewReason = match.hold ? 'two_matches' : one.event_type === 'offer' ? 'offer'
+        : needsHold(one) ? (source === 'ai' ? 'ai_unsure' : 'rules_unsure') : 'contradicts'
+      must(await admin.from('applications').update({ review_reason: why }).eq('user_id', userId).eq('id', id))
     }
   }
 }
@@ -147,9 +172,10 @@ async function flagStale(ctx: Ctx, messageId: string, onlyIfSource?: 'rules') {
     const { count } = await admin.from('application_events').select('id', { count: 'exact', head: true })
       .eq('user_id', userId).eq('application_id', ev.application_id).not('gmail_message_id', 'is', null)
     if (count !== 1) continue // other emails still back this application
-    const flagged = must(await admin.from('applications').update({ needs_review: true })
+    const flagged = must(await admin.from('applications').update({ needs_review: true, review_reason: 'stale' })
       .eq('user_id', userId).eq('id', ev.application_id).eq('needs_review', false).select('id')) as { id: string }[]
     if (flagged.length) {
+      ctx.result.summary.review++
       must(await admin.from('application_events').insert({
         user_id: userId, application_id: ev.application_id, event_type: 'note', details: STALE_NOTE, source: 'rules',
       }))
@@ -201,6 +227,7 @@ async function runAiTasks(ctx: Ctx, deadline: number) {
 
 async function processOne(ctx: Ctx, row: Row) {
   const { admin, userId } = ctx
+  const { summary } = ctx.result
   const id = row.gmail_message_id
   const before = ctx.rescan ? row.result : 'pending'
   const settle = async (patch: Record<string, unknown>) => {
@@ -211,29 +238,43 @@ async function processOne(ctx: Ctx, row: Row) {
   const msg = await gmailGet<GmailMessage>(ctx.token, `/messages/${id}?format=full&fields=id,threadId,internalDate,payload`)
   if (!msg) {
     // Deleted from Gmail: whatever it already created stays exactly as it is.
+    if (ctx.rescan) summary.unchanged++
+    else summary.ignored++
     await settle(ctx.rescan ? {} : { result: 'ignored' })
     return
   }
+  // An email the user took back from "Ignored by AI" stays in Needs review until the user decides.
+  const restored = row.review_reason === 'restored'
+  let review: Record<string, unknown> = {}
   try {
     const email = toEmail(msg)
     const rfc822 = { rfc822_message_id: email.messageId ?? null }
-    const review = {
+    review = {
       ...rfc822,
-      result: 'needs_review',
       sender_domain: parseSender(email.from).domain.slice(0, 253),
       received_at: new Date(Number(msg.internalDate)).toISOString(),
     }
-    const noise = async () => {
-      if (before === 'job_related') {
-        await flagStale(ctx, id)
-        await settle(rfc822)
-      } else await settle({ result: 'ignored' })
-    }
-    const unclear = async (company: string | null, waitForAi = false) => {
+    const unclear = async (company: string | null, why: ReviewReason, waitForAi = false) => {
       if (before === 'job_related') {
         if (!waitForAi) await flagStale(ctx, id, 'rules')
+        summary.unchanged++
         await settle(rfc822)
-      } else await settle({ ...review, result: waitForAi ? 'pending_ai' : 'needs_review', company_guess: company })
+        return
+      }
+      if (!waitForAi) summary.review++ // the waiting ones are counted at the end
+      await settle({ ...review, result: waitForAi ? 'pending_ai' : 'needs_review', company_guess: company?.slice(0, 200) ?? null, review_reason: restored ? 'restored' : why })
+    }
+    const noise = async (byAi = false) => {
+      if (before === 'job_related') {
+        await flagStale(ctx, id)
+        summary.unchanged++
+        await settle(rfc822)
+      } else if (restored) await unclear(null, 'restored')
+      else {
+        if (byAi) summary.ignored_ai++
+        else summary.ignored++
+        await settle(byAi ? { ...review, result: 'ignored', ai_ignored: true } : { result: 'ignored' })
+      }
     }
     const saved = async (data: Extraction, source: 'rules' | 'ai') => {
       await saveEvent(ctx, msg, email, data, source)
@@ -250,27 +291,33 @@ async function processOne(ctx: Ctx, row: Row) {
 
     if (rules.kind === 'match') await saved(rules.data, 'rules')
     else if (rules.kind === 'ignore') await noise()
-    else if (ctx.aiPaused) await unclear(rules.company, true)
-    else if (!ctx.ai) await unclear(rules.company)
+    else if (ctx.aiPaused) await unclear(rules.company, ctx.pausedFor, true)
+    else if (!ctx.ai) await unclear(rules.company, 'not_checked')
     else {
       const out = parseAiOutput(await askAi(ctx, buildInput(email, new Date(Number(msg.internalDate)))), email)
       if (out.kind === 'match') {
         await saved({ ...out.data, ...sourceOf(email), job_url: null, reason: aiReason(ctx.ai, out) }, 'ai')
       }
-      else if (out.kind === 'ignore') await noise()
-      else await unclear(rules.company)
+      else if (out.kind === 'ignore') await noise(true)
+      else await unclear(rules.company ?? out.company ?? null, out.why)
     }
+    summary.read_rules++
     ctx.result.processed++
   } catch (e) {
     if (e instanceof AiError) {
       // Not the email's fault: leave this email waiting.
       pauseAi(ctx, e)
       if (ctx.stop) return
-      await settle(before === 'job_related' ? {} : { result: 'pending_ai' })
+      summary.read_rules++
+      if (before === 'job_related') summary.unchanged++
+      await settle(before === 'job_related' ? {} : { ...review, result: 'pending_ai', review_reason: restored ? 'restored' : ctx.pausedFor })
     } else if (ctx.rescan) {
+      summary.unchanged++
       await settle({}) // keep what was there
     } else {
-      await settle({ result: row.attempts + 1 >= MAX_ATTEMPTS ? 'failed' : 'pending', attempts: row.attempts + 1 })
+      const failed = row.attempts + 1 >= MAX_ATTEMPTS
+      if (failed) summary.review++
+      await settle({ attempts: row.attempts + 1, result: failed ? 'failed' : 'pending', ...(failed && { ...review, review_reason: 'failed' }) })
     }
   }
 }
@@ -300,7 +347,9 @@ export async function syncUser(
 
   const startedAt = Date.now()
   const rescan = opts.rescan === true
-  const result: SyncResult = { processed: 0, matched: 0, remaining: 0, filled: 0, suggested: 0, needsReconnect: false, warning: null }
+  const kind = rescan ? 'rescan' : opts.check ? 'check' : 'sync'
+  const summary = emptySummary()
+  const result: SyncResult = { processed: 0, matched: 0, remaining: 0, filled: 0, suggested: 0, needsReconnect: false, warning: null, summary }
   let runId: string | null = null
   let failed = false
   let aiWorks = false
@@ -311,7 +360,14 @@ export async function syncUser(
   }
 
   try {
-    const run = must(await admin.from('sync_runs').insert({ user_id: userId, trigger }).select('id').single()) as { id: string }
+    // A slice that continues the one before it belongs to the same sync.
+    const prev = must(await admin.from('sync_runs').select('id, batch, kind, trigger, finished_at, summary').eq('user_id', userId)
+      .order('started_at', { ascending: false }).limit(1).maybeSingle()) as
+      { id: string; batch: string | null; kind: string; trigger: string; finished_at: string | null; summary: Partial<Summary> | null } | null
+    const continues = trigger === 'manual' && !opts.start && prev?.trigger === 'manual' && prev.kind === kind && !!prev.summary?.remaining
+      && !!prev.finished_at && Date.now() - Date.parse(prev.finished_at) < SLICE_GAP_MS
+    const batch = continues && prev?.batch ? prev.batch : crypto.randomUUID()
+    const run = must(await admin.from('sync_runs').insert({ user_id: userId, trigger, kind, batch }).select('id').single()) as { id: string }
     runId = run.id
     const { access_token: token } = await googleToken({
       grant_type: 'refresh_token',
@@ -338,12 +394,12 @@ export async function syncUser(
     }
 
     const ctx: Ctx = {
-      admin, userId, token, rescan, ai: await loadAi(admin, userId), aiPaused: false,
+      admin, userId, token, rescan, ai: await loadAi(admin, userId), aiPaused: false, pausedFor: 'ai_waiting',
       waitUntil: startedAt + AI_WAIT_MS, resumes: trigger === 'manual', stop: false, rules, result,
     }
     while (Date.now() < deadline && !ctx.stop) {
       // Gmail ids grow over time, so this is roughly oldest first.
-      const base = admin.from('processed_messages').select('gmail_message_id, attempts, result').eq('user_id', userId)
+      const base = admin.from('processed_messages').select('gmail_message_id, attempts, result, review_reason').eq('user_id', userId)
       const batch = must(await (rescan ? base.eq('rescan', true) : base.eq('result', 'pending'))
         .order('gmail_message_id').limit(BATCH)) as Row[]
       if (!batch.length) break
@@ -375,11 +431,16 @@ export async function syncUser(
       result.remaining += (await admin.from('processed_messages').select('gmail_message_id', { count: 'exact', head: true })
         .eq('user_id', userId).eq('result', 'job_related').not('ai_task', 'is', null)).count ?? 0
     }
+    const waiting = () => admin.from('processed_messages').select('gmail_message_id', { count: 'exact', head: true }).eq('user_id', userId)
+    summary.waiting_ai = ((await waiting().eq('result', 'pending_ai')).count ?? 0)
+      + ((await waiting().eq('result', 'job_related').not('ai_task', 'is', null)).count ?? 0)
+    Object.assign(summary, { filled: result.filled, suggested: result.suggested, remaining: result.remaining })
     if (runId) {
       await admin.from('sync_runs').update({
         status: failed ? 'error' : result.remaining || result.warning ? 'partial' : 'success',
         processed: result.processed,
         matched: result.matched,
+        summary,
         error_message: result.warning,
         finished_at: new Date().toISOString(),
       }).eq('id', runId)

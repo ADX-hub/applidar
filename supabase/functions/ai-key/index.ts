@@ -53,7 +53,9 @@ serveUser(async ({ admin, userId, body }) => {
     model: input.model,
     validated_at: new Date().toISOString(),
   }))
-  // Emails the rules couldn't read get another chance with AI on the next sync.
+  // Emails the rules couldn't read get another chance with AI on the next sync. They stay visible in Needs review.
+  must(await admin.from('processed_messages').update({ review_reason: 'not_checked' })
+    .eq('user_id', userId).eq('result', 'needs_review').neq('review_reason', 'restored'))
   must(await admin.from('processed_messages').update({ result: 'pending', attempts: 0 })
     .eq('user_id', userId).eq('result', 'needs_review'))
   // "Also fill gaps": a new model may find what the last one didn't.

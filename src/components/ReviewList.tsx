@@ -4,16 +4,23 @@ import {
   formatDate, gmailLink, GMAIL_LINK_TITLE, trashApplications, updateApplications, updateMessages,
   type Application, type ReviewMessage,
 } from '../lib/data'
+import { canAskAi, reviewText } from '../../supabase/functions/_shared/review.ts'
 import { Button } from './ui'
 
 type Item = { key: string; app: Application; email?: never } | { key: string; email: ReviewMessage; app?: never }
 
+const Reason = ({ code }: { code: string | null }) => (
+  <span className="rounded-md border border-amber-500 bg-amber-500/10 px-2 py-0.5 text-xs">{reviewText(code)}</span>
+)
+
 /** Unclear applications and emails, numbered, with per-item and bulk actions. */
-export default function ReviewList({ flagged, emails, gmailEmail, canAttach, act, onAdd, onAttach, onIgnore }: {
+export default function ReviewList({ flagged, emails, gmailEmail, canAttach, hasAi, act, onAsk, onAdd, onAttach, onIgnore }: {
   flagged: Application[]
   emails: ReviewMessage[]
   gmailEmail?: string
   canAttach: boolean
+  hasAi: boolean
+  onAsk: (ids: string[]) => Promise<unknown>
   act: (fn: () => Promise<unknown>) => Promise<void>
   onAdd: (m: ReviewMessage) => void
   onAttach: (m: ReviewMessage) => void
@@ -29,6 +36,14 @@ export default function ReviewList({ flagged, emails, gmailEmail, canAttach, act
   const chosen = items.filter((i) => selected.has(i.key))
   const appIds = chosen.flatMap((i) => (i.app ? [i.app.id] : []))
   const mailIds = chosen.flatMap((i) => (i.email ? [i.email.gmail_message_id] : []))
+  const askIds = (list: Item[]) => list.flatMap((i) => (i.email && canAskAi(i.email.review_reason) ? [i.email.gmail_message_id] : []))
+  const [asking, setAsking] = useState(false)
+  const ask = async (ids: string[]) => {
+    setAsking(true)
+    await act(() => onAsk(ids))
+    setAsking(false)
+  }
+  const askTitle = hasAi ? 'Sends this email to your AI provider again' : 'Add an AI key in Settings first'
   const all = chosen.length === items.length
   const toggle = (key: string) => setSelected((s) => {
     const next = new Set(s)
@@ -53,6 +68,9 @@ export default function ReviewList({ flagged, emails, gmailEmail, canAttach, act
                 if (appIds.length) await updateApplications(appIds, { needs_review: false })
                 if (mailIds.length) await updateMessages(mailIds, 'ignored')
               })}>Ignore</Button>
+            {askIds(chosen).length > 0 && (
+              <Button variant="outline" disabled={!hasAi || asking} title={askTitle} onClick={() => ask(askIds(chosen))}>Ask AI again ({askIds(chosen).length})</Button>
+            )}
             <Button variant="danger" onClick={() => {
               if (!window.confirm(`Delete ${chosen.length} item${chosen.length === 1 ? '' : 's'}?\n\nApplications go to Recently deleted (restorable for 30 days). Emails are never imported.`)) return
               void bulk(async () => {
@@ -71,7 +89,8 @@ export default function ReviewList({ flagged, emails, gmailEmail, canAttach, act
             {item.app ? (
               <>
                 <Link to={`/applications/${item.app.id}`} className="font-medium underline">{item.app.company}</Link>
-                <span className="text-muted">{item.app.job_title ?? 'Unknown title'} · check this application</span>
+                <span className="text-muted">{item.app.job_title ?? 'Unknown title'}</span>
+                <Reason code={item.app.review_reason} />
                 <span className="ml-auto">
                   <Button variant="outline" onClick={() => act(() => updateApplications([item.app.id], { needs_review: false }))}>Looks right</Button>
                 </span>
@@ -80,8 +99,13 @@ export default function ReviewList({ flagged, emails, gmailEmail, canAttach, act
               <>
                 <span className="font-medium">{item.email.company_guess ?? item.email.sender_domain ?? 'Unknown sender'}</span>
                 <span className="text-muted">email from {item.email.sender_domain ?? 'unknown'}, {formatDate(item.email.received_at)}</span>
+                <Reason code={item.email.review_reason} />
                 <span className="ml-auto flex flex-wrap items-center gap-2">
                   <a className="px-2 underline" target="_blank" rel="noreferrer" title={GMAIL_LINK_TITLE} href={gmailLink(item.email, gmailEmail)}>Open in Gmail</a>
+                  {canAskAi(item.email.review_reason) && (
+                    <Button variant="outline" disabled={!hasAi || asking} title={askTitle}
+                      onClick={() => ask([item.email.gmail_message_id])}>{asking ? 'Please wait…' : 'Ask AI again'}</Button>
+                  )}
                   <Button variant="outline" onClick={() => onAdd(item.email)}>Add as application</Button>
                   <Button variant="outline" disabled={!canAttach} onClick={() => onAttach(item.email)}>Attach to existing</Button>
                   <Button variant="outline" onClick={() => onIgnore(item.email)}>Ignore</Button>

@@ -7,6 +7,7 @@
 - Email is untrusted: no tools for the model, strict Zod schema, values must occur in the email, one email can touch one application, offers wait for the user.
 - AI modes: the default sends only unclear emails. "Fill gaps" can write only empty or unconfirmed low-confidence fields, never typed ones or the status. "Check everything" can only write suggestions; both limits are enforced in the database functions, not by the model.
 - OpenRouter: only free models are accepted, and each request asks for hosts that don't store or train on the data.
+- Emails the AI ignored keep sender domain, date and Message-ID so they can be restored; review reasons are fixed codes, never the AI's answer.
 - No email bodies or subjects stored; no tokens, bodies or AI output logged. Sign-ups disabled. CORS allowlist, CSP.
 
 ## Remaining risks

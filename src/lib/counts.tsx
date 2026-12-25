@@ -1,4 +1,5 @@
 import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { REVIEW_RESULTS } from '../../supabase/functions/_shared/review.ts'
 import { supabase } from './supabase'
 
 interface Values { applications: number | null; review: number | null; duplicates: number | null; suggestions: number | null; starred: number | null }
@@ -16,7 +17,7 @@ export function CountsProvider({ children }: { children: ReactNode }) {
     const results = await Promise.all([
       live(),
       live().eq('needs_review', true),
-      supabase.from('processed_messages').select('gmail_message_id', head).eq('result', 'needs_review'),
+      supabase.from('processed_messages').select('gmail_message_id', head).in('result', REVIEW_RESULTS).not('review_reason', 'is', null),
       supabase.from('duplicate_pairs').select('app_a', head).eq('status', 'open'),
       live().eq('starred', true),
       supabase.from('ai_suggestions').select('id', head).eq('status', 'open'),
