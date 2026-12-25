@@ -5,7 +5,7 @@ import { Q } from '../lib/store'
 import { Skeleton } from './ui'
 
 const NAME = { sync: 'Sync', rescan: 'Re-scan', check: 'AI check of all applications' }
-const title = (r: SyncReport) => (r.daily ? 'Daily sync' : NAME[r.kind])
+const title = (r: SyncReport) => (r.automatic ? 'Automatic sync' : NAME[r.kind])
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '')
 const state = (r: SyncReport) => (r.running ? 'running' : r.failed ? 'stopped early' : r.remaining ? `${r.remaining} emails to go` : r.error ? 'finished, but AI paused' : 'finished')
 
@@ -37,7 +37,7 @@ function Report({ r }: { r: SyncReport }) {
   )
 }
 
-/** What the last sync or re-scan did, also the daily one, with the ones before it. */
+/** What the last sync or re-scan did, also an automatic one, with the ones before it. */
 export default function SyncSummary() {
   const { data, isPending } = useQuery(Q.reports)
   if (isPending) return <Skeleton className="h-44" />

@@ -49,7 +49,7 @@ export default function AiModeCard({ ai, mode, setMode, userId, busy, act }: {
               <div className="space-y-1">
                 <label htmlFor="ai-check">{total - left} of {total} emails checked</label>
                 <progress id="ai-check" className="block w-full" value={total - left} max={total} />
-                <p className="text-muted">Every sync continues the check, also the daily one. You can leave this page. Choosing another option above stops it.</p>
+                <p className="text-muted">Every sync continues the check, also the automatic ones. You can leave this page. Choosing another option above stops it.</p>
               </div>
             )}
             <div className="flex flex-wrap items-center gap-3">

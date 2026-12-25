@@ -5,7 +5,7 @@ import { A, B, as, createDb } from './db.ts'
 let db: PGlite
 let appB: string
 const TABLES = ['profiles', 'google_connections', 'oauth_states', 'ai_credentials', 'applications',
-  'application_events', 'processed_messages', 'sync_runs', 'ignore_rules', 'platforms', 'duplicate_pairs', 'ai_suggestions']
+  'application_events', 'processed_messages', 'sync_runs', 'ignore_rules', 'platforms', 'duplicate_pairs', 'ai_suggestions', 'deadlines']
 const SECRET = ['google_connections', 'oauth_states', 'ai_credentials']
 
 beforeAll(async () => {
@@ -23,6 +23,8 @@ beforeAll(async () => {
       select $1::uuid, min(id::text)::uuid, max(id::text)::uuid from applications where user_id = $1`, [u])
     await db.query(`insert into ai_suggestions (user_id, application_id, field, current_value, suggested_value, confidence, gmail_message_id, email_at)
       select user_id, id, 'job_title', null, 'Analyst', 0.9, 'm1', now() from applications where user_id = $1 limit 1`, [u])
+    await db.query(`insert into deadlines (user_id, application_id, kind, due_at, phrase, gmail_message_id, email_at)
+      select user_id, id, 'reply', now(), 'by tomorrow', 'm1', now() from applications where user_id = $1 limit 1`, [u])
   }
   appB = (await db.query<{ id: string }>('select id from applications where user_id = $1 limit 1', [B])).rows[0].id
 })

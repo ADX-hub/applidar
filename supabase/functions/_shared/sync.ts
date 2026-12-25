@@ -1,5 +1,6 @@
 import { AiError, buildInput, getAdapter } from './ai.ts'
 import { decrypt } from './crypto.ts'
+import { DEFAULT_ZONE, findDeadlines } from './deadlines.ts'
 import { needsHold, parseAiOutput, type AiResult, type Email, type Extraction } from './extraction.ts'
 import { buildQuery, gmailGet, ReconnectNeeded, toEmail, type GmailMessage } from './gmail.ts'
 import { googleToken } from './google_auth.ts'
@@ -48,6 +49,8 @@ interface Ctx {
   resumes: boolean
   stop: boolean
   rules: IgnoreRule[]
+  /** For times written without a time zone. */
+  zone: string
   result: SyncResult
 }
 type AiMatch = Extract<AiResult, { kind: 'match' }>
@@ -146,6 +149,14 @@ async function saveEvent(ctx: Ctx, msg: GmailMessage, email: Email, data: Extrac
       p_rescan: ctx.rescan,
     })) as string | null
     if (!id) continue
+    if (part === 0) {
+      for (const d of findDeadlines(email, eventAt, one.event_type, ctx.zone)) {
+        must(await admin.rpc('record_deadline', {
+          p_user: userId, p_app: id, p_kind: d.kind, p_due: d.due.toISOString(), p_phrase: d.phrase,
+          p_message_id: msg.id, p_rfc822: email.messageId ?? null, p_email_at: eventAt.toISOString(),
+        }))
+      }
+    }
     const before = apps.find((a) => a.id === id)
     const after = must(await admin.from('applications').select(SAVED_COLUMNS).eq('user_id', userId).eq('id', id).single()) as unknown as SavedApp
     if (!before) {
@@ -396,10 +407,10 @@ export async function syncUser(
         .eq('user_id', userId).in('result', ['job_related', 'needs_review', 'failed']))
     }
 
+    const profile = must(await admin.from('profiles').select('initial_sync_days, time_zone').eq('user_id', userId).maybeSingle())
     const last = conn.last_listed_at ? Date.parse(conn.last_listed_at) : null
     if (!rescan && (last === null || Date.now() - last > COOLDOWN_MS)) {
       const listedAt = new Date()
-      const profile = must(await admin.from('profiles').select('initial_sync_days').eq('user_id', userId).maybeSingle())
       const after = last === null
         ? new Date(Date.now() - (profile?.initial_sync_days ?? 90) * 24 * 3600_000)
         : new Date(last - OVERLAP_MS)
@@ -411,7 +422,7 @@ export async function syncUser(
 
     const ctx: Ctx = {
       admin, userId, token, rescan, ai: await loadAi(admin, userId), aiPaused: false, pausedFor: 'ai_waiting',
-      waitUntil: startedAt + AI_WAIT_MS, resumes: trigger === 'manual', stop: false, rules, result,
+      waitUntil: startedAt + AI_WAIT_MS, resumes: trigger === 'manual', stop: false, rules, zone: profile?.time_zone ?? DEFAULT_ZONE, result,
     }
     while (Date.now() < deadline && !ctx.stop) {
       // Gmail ids grow over time, so this is roughly oldest first.

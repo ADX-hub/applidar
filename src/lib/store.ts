@@ -4,9 +4,9 @@ import { keepPreviousData, QueryClient, queryOptions, useQuery } from '@tanstack
 import { useSyncExternalStore } from 'react'
 import type { AiMode } from './ai'
 import {
-  APP_COLUMNS, check, EVENT_COLUMNS, loadAiIgnored, loadApplications, loadDuplicates, loadEvents, loadIntegrations, loadLatestEmails,
+  APP_COLUMNS, check, EVENT_COLUMNS, loadAiIgnored, loadApplications, loadDeadlines, loadDuplicates, loadEvents, loadIntegrations, loadLatestEmails,
   loadPlatforms, loadReview, loadSuggestions, loadSyncReports, message, updateApplications,
-  type AppEvent, type Application, type DuplicatePair, type ReviewMessage, type Suggestion,
+  type AppEvent, type Application, type Deadline, type DuplicatePair, type ReviewMessage, type Suggestion,
 } from './data'
 import { supabase } from './supabase'
 
@@ -15,7 +15,7 @@ export const queryClient = new QueryClient({
 })
 
 export interface Counts { applications: number; flagged: number; starred: number; emails: number; ignored: number; duplicates: number; suggestions: number }
-export interface Profile { user_id: string; initial_sync_days: number; ai_mode: AiMode; auto_merge: boolean; no_response_days: number }
+export interface Profile { user_id: string; initial_sync_days: number; ai_mode: AiMode; auto_merge: boolean; no_response_days: number; time_zone: string }
 
 const appById = (id: string) => queryClient.getQueryData(Q.apps.queryKey)?.find((a) => a.id === id)
 
@@ -26,6 +26,7 @@ export const Q = {
   review: queryOptions({ queryKey: ['review'], queryFn: loadReview }),
   ignored: queryOptions({ queryKey: ['ignored'], queryFn: loadAiIgnored }),
   pairs: queryOptions({ queryKey: ['pairs'], queryFn: loadDuplicates }),
+  deadlines: queryOptions({ queryKey: ['deadlines'], queryFn: loadDeadlines }),
   suggestions: queryOptions({ queryKey: ['suggestions'], queryFn: loadSuggestions }),
   platforms: queryOptions({ queryKey: ['platforms'], queryFn: loadPlatforms }),
   integrations: queryOptions({ queryKey: ['integrations'], queryFn: loadIntegrations }),
@@ -34,7 +35,7 @@ export const Q = {
   profile: queryOptions({
     queryKey: ['profile'],
     queryFn: async () => check(await supabase.from('profiles')
-      .select('user_id, initial_sync_days, ai_mode, auto_merge, no_response_days').single()) as Profile,
+      .select('user_id, initial_sync_days, ai_mode, auto_merge, no_response_days, time_zone').single()) as Profile,
   }),
   app: (id: string) => queryOptions({
     queryKey: ['app', id],
@@ -57,7 +58,7 @@ export const Q = {
     enabled: ids.length > 0,
   }),
 }
-type Key = 'apps' | 'app' | 'deleted' | 'latest' | 'review' | 'ignored' | 'pairs' | 'suggestions' | 'platforms' | 'integrations' | 'reports' | 'counts' | 'profile' | 'events'
+type Key = 'deadlines' | 'apps' | 'app' | 'deleted' | 'latest' | 'review' | 'ignored' | 'pairs' | 'suggestions' | 'platforms' | 'integrations' | 'reports' | 'counts' | 'profile' | 'events'
 
 /** Marks data as old: what is on screen reloads now (without disappearing), the rest when it is next shown. No keys: all of it. */
 export async function refresh(...keys: Key[]) {
@@ -181,6 +182,10 @@ export const trashApps = (ids: string[]) => {
     removeApps(ids)
   }, () => updateApplications(ids, { deleted_at }), ['apps', 'app', 'deleted', 'pairs', 'suggestions', 'counts'])
 }
+
+export const markDeadline = (id: string, state: Deadline['state']) => change(
+  () => patchList<Deadline>(Q.deadlines.queryKey, (l) => l.map((d) => (d.id === id ? { ...d, state } : d))),
+  async () => { check(await supabase.from('deadlines').update({ state }).eq('id', id)) })
 
 /** Lets rows fade out before they are taken off the list. Marked in the page with data-row. */
 export async function fadeRows(ids: string[]) {

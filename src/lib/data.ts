@@ -71,6 +71,17 @@ export interface ReviewMessage {
   rfc822_message_id: string | null
   review_reason: string | null
 }
+/** A time by which the user has to act, read from an email. */
+export interface Deadline {
+  id: string
+  application_id: string
+  kind: 'assessment' | 'interview' | 'reply'
+  due_at: string
+  phrase: string
+  state: 'open' | 'done' | 'missed'
+  gmail_message_id: string
+  rfc822_message_id: string | null
+}
 export interface Integrations {
   google: { email: string; status: 'active' | 'needs_reconnect'; last_synced_at: string | null } | null
   ai: { provider: ProviderName; last4: string; model: string } | null
@@ -124,7 +135,7 @@ export const loadAiIgnored = async () =>
 
 export interface SyncReport extends Summary {
   kind: 'sync' | 'rescan' | 'check'
-  daily: boolean
+  automatic: boolean
   finished_at: string | null
   running: boolean
   failed: boolean
@@ -145,7 +156,7 @@ export async function loadSyncReports(): Promise<SyncReport[]> {
   const list = [...batches.values()].slice(0, runs.length === 60 && batches.size > 1 ? -1 : undefined)
   return list.slice(0, 5).map((slices) => {
     const last = slices[slices.length - 1]
-    return { ...addSummaries(slices.map((s) => s.summary ?? {})), kind: last.kind, daily: last.trigger === 'scheduled',
+    return { ...addSummaries(slices.map((s) => s.summary ?? {})), kind: last.kind, automatic: last.trigger === 'scheduled',
       finished_at: last.finished_at, running: last.status === 'running', failed: last.status === 'error', error: last.error_message }
   })
 }
@@ -164,6 +175,10 @@ export async function addPlatform(name: string) {
   const { error } = await supabase.from('platforms').insert({ name })
   if (error && (error as { code?: string }).code !== '23505') throw new Error('Could not save the platform. Please try again.')
 }
+
+export const loadDeadlines = async () =>
+  check(await supabase.from('deadlines').select('id, application_id, kind, due_at, phrase, state, gmail_message_id, rfc822_message_id')
+    .order('due_at', { ascending: false }).limit(500)) as Deadline[]
 
 export const loadDuplicates = async () =>
   check(await supabase.from('duplicate_pairs').select('app_a, app_b, status, reason, created_at')
@@ -205,6 +220,8 @@ export const message = (e: unknown) => (e instanceof Error ? e.message : 'Someth
 // One formatter for all dates: making a new one per date is most of the cost of drawing a long list.
 const DATE = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 export const formatDate = (iso: string | null) => (iso ? DATE.format(new Date(iso)) : '—')
+const DATE_TIME = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+export const formatDateTime = (iso: string) => DATE_TIME.format(new Date(iso))
 /**
  * Searches all of Gmail, Trash included, for the email's Message-ID, so the link still works after the
  * email is deleted (until Gmail empties the Trash). Older rows without a Message-ID open by Gmail ID.

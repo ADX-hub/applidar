@@ -99,6 +99,13 @@ function seed() {
       { gmail_message_id: 'demo-msg-2', gmail_thread_id: null, sender_domain: 'mail.example.org', company_guess: null, received_at: ago(3), result: 'pending_ai', rfc822_message_id: null, review_reason: 'ai_limit_day', ai_ignored: false },
       { gmail_message_id: 'demo-msg-3', gmail_thread_id: null, sender_domain: 'courses.example.net', company_guess: null, received_at: ago(2), result: 'ignored', rfc822_message_id: null, review_reason: null, ai_ignored: true },
     ] as Row[],
+    deadlines: ([
+      ['Bluefin Analytics', 'assessment', 9, 'within 48 hours'], ['Northwind Labs', 'interview', 76, 'scheduled for Tuesday, 3:00 PM IST'],
+      ['Alder Security', 'assessment', -20, 'by tomorrow'],
+    ] as const).map(([company, kind, inHours, phrase], i): Row => ({
+      id: id(), application_id: byCompany(company)[0], kind, due_at: new Date(Date.now() + inHours * 3_600_000).toISOString(), phrase, state: 'open',
+      gmail_message_id: `demo-gm-d${i}`, rfc822_message_id: `demo-d${i}@mail.example`,
+    })),
     ignore_rules: [] as Row[],
     sync_runs: [
       { batch: 'demo-run-2', kind: 'sync', trigger: 'scheduled', status: 'partial', started_at: ago(0, 7), finished_at: ago(0, 7),
@@ -115,7 +122,7 @@ function seed() {
       id: id(), application_id: byCompany(company)[0], field, current_value, suggested_value, reason, status: 'open',
       gmail_message_id: `demo-gm-s${i}`, rfc822_message_id: `demo-s${i}@mail.example`, email_at: ago(4),
     })),
-    profiles: [{ user_id: 'demo-user', initial_sync_days: 90, auto_merge: true, no_response_days: 30, ai_mode: 'check', ai_check_total: null }] as Row[],
+    profiles: [{ user_id: 'demo-user', initial_sync_days: 90, auto_merge: true, no_response_days: 30, ai_mode: 'check', ai_check_total: null, time_zone: 'Asia/Kolkata' }] as Row[],
   }
 }
 

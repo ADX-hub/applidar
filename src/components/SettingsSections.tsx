@@ -10,6 +10,8 @@ import { Alert, Button, Card, Field, Input, ListSkeleton, Select } from './ui'
 
 type Note = { tone: 'ok' | 'error'; text: string } | null
 const DAY = 86_400_000
+/** This computer's time zone. Browsers still use the old name for India. */
+const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone.replace('Asia/Calcutta', 'Asia/Kolkata')
 
 /** Runs a change, reloads what it touched, and shows the outcome in the card. */
 function useAction(after: () => Promise<void>) {
@@ -143,9 +145,9 @@ export function TrackingCard() {
     }
     return 'Saved.'
   })
-  if (!values) return <Card title="Duplicates and follow-ups"><ListSkeleton rows={4} /></Card>
+  if (!values) return <Card title="Duplicates, follow-ups and times"><ListSkeleton rows={4} /></Card>
   return (
-    <Card title="Duplicates and follow-ups">
+    <Card title="Duplicates, follow-ups and times">
       <div className="space-y-4 text-sm">
         {note && <Alert tone={note.tone}>{note.text}</Alert>}
         <label className="flex items-start gap-2">
@@ -169,6 +171,11 @@ export function TrackingCard() {
           <Button type="submit" variant="outline" disabled={busy || Number(days) === values.no_response_days}>Save</Button>
         </form>
         <p className="text-muted">Checked after every sync and once a day. Only applications still at Applied, whose status you didn't set yourself.</p>
+        <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+          <p className="flex-1 basis-60"><span className="font-medium">Time zone: {values.time_zone}</span><br />
+            <span className="text-muted">Used for deadlines in emails that don't name a time zone.</span></p>
+          {values.time_zone !== HERE && <Button variant="outline" disabled={busy} onClick={() => save({ time_zone: HERE })}>Use {HERE}</Button>}
+        </div>
       </div>
     </Card>
   )

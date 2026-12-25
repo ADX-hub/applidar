@@ -136,7 +136,7 @@ export default function ApplicationsTable({ apps, latest, gmailEmail, platforms,
       {rows.length === 0 ? (
         <p className="py-6 text-center text-muted">{apps.length ? 'No applications match these filters.' : 'No applications yet. Sync Gmail or add one by hand.'}</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-line text-muted">
               <tr>

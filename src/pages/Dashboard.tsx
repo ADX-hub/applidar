@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import ActionNeeded from '../components/ActionNeeded'
 import ApplicationForm from '../components/ApplicationForm'
 import ApplicationsTable from '../components/ApplicationsTable'
 import DuplicatesList from '../components/DuplicatesList'
@@ -88,6 +89,7 @@ export default function Dashboard({ tab }: { tab: Tab }) {
 
   return (
     <div className="space-y-5">
+      <ActionNeeded />
       <SyncBar />
       {failed && <Alert>{message(failed)}</Alert>}
 

@@ -46,7 +46,14 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - "Last change" is never shown before the Applied date.
 - Known limits: an application that already holds emails for several roles is not split by a re-scan. Typed titles are never corrected.
 - Decided: Naukri summary emails stay skipped. They say several jobs but name only one.
-- Next: section 3 (speed), section 4 (deadlines), email reminders, sync every 3 hours. Then, when the user says so, "Learn from my corrections" (`docs/learned-rules-design.md`).
+- Next: see 2026-12-26 below. Then, when the user says so, "Learn from my corrections" (`docs/learned-rules-design.md`).
+
+2026-12-26: speed, deadlines and the 3-hour sync built. **Migrations not pushed and functions not deployed yet** (waiting for the user's go-ahead):
+`20261226000001_my_counts.sql`, `20261226000002_deadlines.sql`, `20261226000003_three_hour_sync_cron.sql`. Until then, with the new frontend, the profile settings (AI mode, auto-merge, no-response days, time zone) don't load and Action needed stays empty.
+- Speed: one shared store (`src/lib/store.ts`, TanStack Query). Changes show at once and are undone with a message if saving fails. Production build, old and new measured in turns against a stand-in server (200 ms per request, a long list, half processor speed): first load 21 requests -> 10, Settings 25 -> 2, back to Applications 421 -> 81 ms and no "Loading", star 582 -> 66 ms.
+- Deadlines: `_shared/deadlines.ts` reads them with fixed rules, no AI. Table `deadlines`: one per application and kind, a reminder email moves it, only the user marks Done or Missed. Shown under "Action needed". Tested on invented emails only; older emails get theirs with a re-scan.
+- Times without a zone use `profiles.time_zone` (default Asia/Kolkata, Settings).
+- Reminder emails: not started. The user chooses the sending service first. Gmail access stays read-only.
 
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 

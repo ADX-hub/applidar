@@ -120,7 +120,7 @@ function MergeDialog({ pair, platforms, onClose }: {
     }, async () => {
       if (isNewPlatform(platforms, platform)) await addPlatform(platform)
       check(await supabase.rpc('merge_applications', { p_keep: keep.id, p_drop: other.id, p_fields: fields }))
-    }, ['apps', 'app', 'events', 'latest', 'pairs', 'suggestions', 'platforms', 'counts'])
+    }, ['apps', 'app', 'events', 'latest', 'pairs', 'suggestions', 'platforms', 'deadlines', 'counts'])
   }
 
   return (

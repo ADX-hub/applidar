@@ -7,8 +7,9 @@ import PlatformSelect, { isNewPlatform } from '../components/PlatformSelect'
 import StarButton from '../components/StarButton'
 import StatusBadge from '../components/StatusBadge'
 import { Alert, Button, Card, Input, ListSkeleton, Skeleton } from '../components/ui'
-import { addPlatform, check, formatDate, message, updateApplications, type Application } from '../lib/data'
-import { change, patchApps, Q, refresh, saveApps, trashApps } from '../lib/store'
+import { addPlatform, check, formatDate, formatDateTime, gmailLink, GMAIL_LINK_TITLE, message, updateApplications, type Application } from '../lib/data'
+import { TODO } from '../lib/deadlines'
+import { change, markDeadline, patchApps, Q, refresh, saveApps, trashApps } from '../lib/store'
 import { supabase } from '../lib/supabase'
 
 const DAY = 86_400_000
@@ -28,6 +29,7 @@ function Detail({ id }: { id: string }) {
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
   const app = appQuery.data
+  const deadlines = useQuery(Q.deadlines).data?.filter((d) => d.application_id === id) ?? []
 
   async function remove() {
     if (!window.confirm('Delete this application?\n\nIt goes to Recently deleted (Settings), where you can restore it for 30 days. Its emails won\'t be imported again.')) return
@@ -116,6 +118,33 @@ function Detail({ id }: { id: string }) {
         )}
         {app.notes && <p className="mt-3 text-sm whitespace-pre-wrap">{app.notes}</p>}
       </Card>
+      {deadlines.length > 0 && (
+        <Card title="Deadlines">
+          <ul className="divide-y divide-line text-sm">
+            {deadlines.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-3 py-2">
+                <div className="flex-1 basis-60">
+                  <p>{TODO[d.kind]}: <span className="font-medium">{formatDateTime(d.due_at)}</span></p>
+                  <p className="text-muted">
+                    "{d.phrase}" · <a href={gmailLink(d, email)} title={GMAIL_LINK_TITLE} target="_blank" rel="noreferrer" className="underline">Open email</a>
+                  </p>
+                </div>
+                {d.state === 'open' ? (
+                  <>
+                    <Button onClick={() => markDeadline(d.id, 'done')}>Done</Button>
+                    <Button variant="outline" onClick={() => markDeadline(d.id, 'missed')}>Missed</Button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-muted">{d.state === 'done' ? 'Done' : 'Missed'}</span>
+                    <Button variant="outline" onClick={() => markDeadline(d.id, 'open')}>Open again</Button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <Card title="History">
         <form onSubmit={addNote} className="mb-4 flex gap-2">
           <Input name="note" aria-label="New note" placeholder="Add a note…" maxLength={2000} />
