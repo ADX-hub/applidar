@@ -88,7 +88,7 @@ export default function ApplicationsTable({ apps, latest, gmailEmail, platforms,
     void saveApps(chosen, values)
     setSelected(new Set())
   }
-  const exportCsv = () => downloadCsv(`jobtrail-${new Date().toISOString().slice(0, 10)}.csv`,
+  const exportCsv = () => downloadCsv(`applidar-${new Date().toISOString().slice(0, 10)}.csv`,
     toCsv([...CSV_FIELDS], rows.map((r) => CSV_FIELDS.map((k) => r[k]))))
 
   return (

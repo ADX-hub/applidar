@@ -1,4 +1,4 @@
-// npm run setup:project [https://app-origin] : idempotent setup of the linked Supabase project.
+// npm run setup:project [https://app-origin …] : idempotent setup of the linked Supabase project.
 // Creates the encryption key once (never printed), sets allowed origins, and tells pg_cron the project URL.
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -8,9 +8,9 @@ const ref = readFileSync('supabase/.temp/project-ref', 'utf8').trim()
 if (!/^[a-z]{20}$/.test(ref)) throw new Error('Project is not linked. Run: npx supabase link --project-ref <ref>')
 const url = `https://${ref}.supabase.co`
 
-const extra = process.argv[2]
-if (extra && !/^https:\/\/[\w.-]+$/.test(extra)) throw new Error('Origin must look like https://example.pages.dev (no trailing slash)')
-const secrets = { APP_ORIGINS: ['http://localhost:5173', extra].filter(Boolean).join(',') }
+const extra = process.argv.slice(2)
+if (extra.some((o) => !/^https:\/\/[\w.-]+$/.test(o))) throw new Error('Origin must look like https://example.pages.dev (no trailing slash)')
+const secrets = { APP_ORIGINS: ['http://localhost:5173', ...extra].join(',') }
 
 // Replacing this key would make every stored token unreadable, so only create it when it is missing.
 const existing = supabase(['secrets', 'list', '--output-format', 'json'])

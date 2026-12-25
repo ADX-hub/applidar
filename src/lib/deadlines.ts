@@ -8,7 +8,7 @@ export const TODO: Record<Deadline['kind'], string> = {
 }
 
 /**
- * A Google Calendar page with the event filled in; the user saves it there. JobTrail has no access to the calendar.
+ * A Google Calendar page with the event filled in; the user saves it there. Applidar has no access to the calendar.
  * An interview starts at its time. Anything else ends at the deadline, so the half hour before it is blocked.
  */
 export function calendarLink(d: Deadline, company: string, email?: string) {

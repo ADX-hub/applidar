@@ -7,7 +7,7 @@ export const GUIDES: Record<ProviderName, Guide> = {
   groq: {
     steps: [
       'Open console.groq.com/keys and sign in, or create an account.',
-      'Create an API key there and give it a name such as "JobTrail".',
+      'Create an API key there and give it a name such as "Applidar".',
       'Copy the key.',
       'Optional, for more privacy: open **Settings → Data Controls** (console.groq.com/settings/data-controls) and switch on **Zero Data Retention**.',
     ],
@@ -19,7 +19,7 @@ export const GUIDES: Record<ProviderName, Guide> = {
       'Open aistudio.google.com/apikey, sign in with your Google account and accept the terms.',
       'New users get a project and a key automatically: it is already in the list. Otherwise click **Create API key** and choose a project. An existing Google Cloud project has to be imported first: **Dashboard → Projects → Import projects**.',
       'Copy the key. A new key can take about a minute to start working.',
-      'If JobTrail says the project must be verified: open aistudio.google.com/projects, choose **Verify project** and scan the QR code with your phone. A new key in the same project does not get around this.',
+      'If Applidar says the project must be verified: open aistudio.google.com/projects, choose **Verify project** and scan the QR code with your phone. A new key in the same project does not get around this.',
     ],
     keyPage: 'https://aistudio.google.com/apikey',
     docs: 'https://ai.google.dev/gemini-api/docs/api-key',
@@ -28,7 +28,7 @@ export const GUIDES: Record<ProviderName, Guide> = {
     steps: [
       'Open openrouter.ai and sign in.',
       'Open **Settings → Privacy** (openrouter.ai/settings/privacy) and switch off the options that allow training on your prompts. Free and paid models have separate options.',
-      'Open openrouter.ai/keys, create a key and give it a name such as "JobTrail". You can set a credit limit; JobTrail uses only free models.',
+      'Open openrouter.ai/keys, create a key and give it a name such as "Applidar". You can set a credit limit; Applidar uses only free models.',
       'Copy the key.',
     ],
     keyPage: 'https://openrouter.ai/keys',
@@ -64,7 +64,7 @@ export const GUIDES: Record<ProviderName, Guide> = {
     steps: [
       'Open platform.openai.com and sign in, or create an account. Your first key needs a phone number for verification.',
       'Open **Settings → Billing** (platform.openai.com/settings/organization/billing/overview) and add credits (minimum $5). Automatic reload is on by default: switch it off if you don\'t want to be charged again.',
-      'Open **API keys** (platform.openai.com/api-keys), create a new secret key and name it "JobTrail".',
+      'Open **API keys** (platform.openai.com/api-keys), create a new secret key and name it "Applidar".',
       'Copy the key.',
       'Recommended: set a monthly spend limit under **Settings → Limits**.',
     ],

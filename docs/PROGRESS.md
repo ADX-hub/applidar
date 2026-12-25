@@ -60,6 +60,10 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - An email that confirms a handed-in assessment or interview marks the open deadline as done (`findSubmission` in `_shared/deadlines.ts`). Not when it is unsure which application is meant, and not again after the user reopened it.
 - Course and interview-preparation adverts are ignored before anything else reads them. One that also mentions an application goes to Needs review and is never sent to the AI.
 
+2026-12-26: the app is called Applidar now (was JobTrail). Internal names that stayed: the Supabase project and its `project_id`, database settings (`jobtrail.from_email`), cron jobs `jobtrail-daily-sync` and `jobtrail-cleanup`, old migrations, the local folder, `~/.jobtrail`, the temp folder prefix in `scripts/lib.mjs`, and the browser key `jobtrail-demo`.
+
+Demo: deadlines are made in India time together with their quoted words, and shown in India time (`tests/demo.test.ts` reads each quote with the real deadline reader). Demo emails open nothing. Screenshots for the landing page are in `src/assets`; retake them when the dashboard changes.
+
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
 ## Private data and git
@@ -76,12 +80,12 @@ Every commit is checked against a private list of names by `.git/hooks/commit-ms
 3. [user] Put the publishable key in `.env.local`; create own account in dashboard > Authentication > Users (auto-confirm).
 4. [user] Check the Google Web client has the redirect URI `http://localhost:5173/oauth/google`.
 5. Test for real (next): RLS with two users, connect, sync, disconnect, AI key, `select public.run_daily_sync()`. Tune `_shared/rules.ts` to real email templates.
-6. Frontend live since 2026-12-26: https://jobtrail-adx.pages.dev (Cloudflare Pages project `jobtrail-adx`). Allowed origins: this address and `http://localhost:5173`. Tested logged out, on desktop and phone size: demo makes no calls to Supabase, direct links and refresh work, security headers are sent.
-   - Deploy again: `npm run build`, then `npx wrangler pages deploy dist --project-name jobtrail-adx --branch main`. Pushing to GitHub does not deploy.
-   - [user] Add `https://jobtrail-adx.pages.dev/oauth/google` as a redirect URI in the Google Web client. Then test login and Connect Gmail on the live site.
+6. Frontend: https://applidar.pages.dev (Cloudflare Pages project `applidar`). The first address, https://jobtrail-adx.pages.dev (project `jobtrail-adx`), keeps working for now. Allowed origins: both and `http://localhost:5173`, set with `npm run setup:project https://applidar.pages.dev https://jobtrail-adx.pages.dev` (always give all of them).
+   - Deploy again: `npm run build`, then `npx wrangler pages deploy dist --project-name applidar --branch main`. Pushing to GitHub does not deploy.
+   - [user] Add `https://applidar.pages.dev/oauth/google` as a redirect URI in the Google Web client. Then test login and Connect Gmail on the live site.
 
 ## After publishing
-- Chrome button: when I click it, the open job page is saved to JobTrail. Not started; don't build before v1 is published.
+- Chrome button: when I click it, the open job page is saved to Applidar. Not started; don't build before v1 is published.
 
 ## Later, once I have a domain
 - Email reminders to my own address: when a deadline is found, 24 hours before and 3 hours before. Stop when it is marked Done. Say what is due, when, and link to the original email. On/off setting. Gmail access stays read-only, so another service sends them.

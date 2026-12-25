@@ -52,7 +52,7 @@ export const PROVIDER_INFO: Record<ProviderName, ProviderInfo> = {
     label: 'OpenRouter',
     group: 'Free',
     badge: '🟡 Free · check privacy settings',
-    privacy: 'OpenRouter passes your emails to other companies that run the models. JobTrail asks it to use only hosts that do not keep or train on your data, based on what those hosts state. Switch training off in your OpenRouter privacy settings too.',
+    privacy: 'OpenRouter passes your emails to other companies that run the models. Applidar asks it to use only hosts that do not keep or train on your data, based on what those hosts state. Switch training off in your OpenRouter privacy settings too.',
     tone: 'warn',
     source: 'https://openrouter.ai/docs/guides/privacy/provider-logging',
     limits: 'Free models allow 50 requests a day in total, or 1,000 a day once you have ever bought 10 credits ($10).',
@@ -102,7 +102,7 @@ export const PROVIDER_INFO: Record<ProviderName, ProviderInfo> = {
 export const suggestModel = (provider: ProviderName, models: string[]) =>
   PROVIDER_INFO[provider].defaultModels.find((m) => models.includes(m)) ?? models[0] ?? ''
 
-/** With OpenRouter only free models are offered and accepted, so JobTrail can never spend credits there. */
+/** With OpenRouter only free models are offered and accepted, so Applidar can never spend credits there. */
 export const isAllowedModel = (provider: ProviderName, model: string) =>
   provider !== 'openrouter' || model === 'openrouter/free' || model.endsWith(':free')
 

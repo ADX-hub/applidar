@@ -1,10 +1,10 @@
-# JobTrail
+# Applidar
 
 Tracks your job applications from your Gmail, so you don't have to keep a spreadsheet.
 
-JobTrail reads only job-related emails (application confirmations, rejections, interview and assessment invites) with read-only Gmail access. It turns them into a dashboard of applications and their status history. Built-in rules handle the common templates. An optional AI model that you bring your own key for handles the rest. Anything still unclear goes to a review list for you to decide.
+Applidar reads only job-related emails (application confirmations, rejections, interview and assessment invites) with read-only Gmail access. It turns them into a dashboard of applications and their status history. Built-in rules handle the common templates. An optional AI model that you bring your own key for handles the rest. Anything still unclear goes to a review list for you to decide.
 
-**[Try the demo →](https://jobtrail-adx.pages.dev/?demo)** It uses fictional sample data, needs no account, and saves nothing.
+**[Try the demo →](https://applidar.pages.dev/?demo)** It uses fictional sample data, needs no account, and saves nothing.
 
 Built with [Claude Code](https://claude.com/claude-code).
 
@@ -21,7 +21,7 @@ The screenshots show demo mode with fictional data.
 - **Gmail sync:** manual, plus every 3 hours automatically. A narrow Gmail search means unrelated mail is never opened. Duplicates are skipped.
 - **Rules first, AI second:** templates from LinkedIn, Naukri, Indeed, Wellfound, Instahyre, Foundit, HiRist, company careers sites and tracking systems (Greenhouse, Lever, Workday, SmartRecruiters, Ashby, Workable and others) are parsed without AI. For the rest you can add your own key for Groq, Gemini or OpenRouter (free tiers) or Mistral, Claude or OpenAI (paid), or use none. Settings shows what each provider does with your emails and how to get a key. Alerts, recommendations and profile-view mail are skipped.
 - **You choose what AI does:** only unclear emails (default), also fill empty fields, or check everything and suggest changes that you accept or reject. It never overwrites what you typed.
-- **Your history is permanent:** deleting an email in Gmail never changes what JobTrail saved. Follow-up emails are matched using saved data, and "Open in Gmail" also finds emails in Trash.
+- **Your history is permanent:** deleting an email in Gmail never changes what Applidar saved. Follow-up emails are matched using saved data, and "Open in Gmail" also finds emails in Trash.
 - **Your edits win:** fields you typed are never overwritten by a sync.
 - **Re-scan with latest rules:** reads the emails already imported again after a parser update. It corrects only fields you haven't edited and never duplicates or deletes anything.
 - **Careful with status:** rules never mark an offer. Offers and low-confidence results are saved to history, but the status only changes after you confirm.
@@ -32,7 +32,7 @@ The screenshots show demo mode with fictional data.
 
 ## Privacy and security
 
-- Gmail access is `gmail.readonly` only. Email bodies and attachments are **never stored**. JobTrail keeps only the extracted fields and Gmail message and thread IDs.
+- Gmail access is `gmail.readonly` only. Email bodies and attachments are **never stored**. Applidar keeps only the extracted fields and Gmail message and thread IDs.
 - Google refresh tokens and AI keys are encrypted (AES-256-GCM) inside Edge Functions. The browser never sees them.
 - Every table has row-level security, so you can only read your own rows. Token and key tables can't be read from the browser at all.
 - Email text is treated as untrusted data. The AI call has no tools, and its JSON output is checked against a schema.

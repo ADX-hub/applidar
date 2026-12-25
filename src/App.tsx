@@ -56,7 +56,7 @@ export default function App() {
       )}
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3 text-sm">
-          <span className="text-base font-semibold">JobTrail</span>
+          <span className="text-base font-semibold">Applidar</span>
           <Nav />
           <Button variant="outline" className="ml-auto" onClick={() => supabase.auth.signOut()}>{demo ? 'Leave demo' : 'Sign out'}</Button>
         </div>

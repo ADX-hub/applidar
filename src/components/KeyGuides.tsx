@@ -22,9 +22,9 @@ export default function KeyGuides() {
                 {g.note && <p>{g.note}</p>}
                 <ol className="list-decimal space-y-1.5 pl-5">
                   {g.steps.map((s) => <li key={s}>{bold(s)}</li>)}
-                  <li>In JobTrail: <strong>Settings → AI → Provider: {p.label}</strong>, paste the key and click <strong>Check key</strong>.</li>
+                  <li>In Applidar: <strong>Settings → AI → Provider: {p.label}</strong>, paste the key and click <strong>Check key</strong>.</li>
                 </ol>
-                <Alert tone="warn">Copy the key only into JobTrail. Never share it in chats, emails or screenshots. Most sites show it only once.</Alert>
+                <Alert tone="warn">Copy the key only into Applidar. Never share it in chats, emails or screenshots. Most sites show it only once.</Alert>
                 <a href={g.keyPage} target="_blank" rel="noreferrer" className="inline-block rounded-md bg-accent px-3 py-2 font-medium text-white hover:opacity-90">
                   Open {p.label} key page
                 </a>

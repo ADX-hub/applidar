@@ -1,4 +1,4 @@
-# AGENTS.md — JobTrail
+# AGENTS.md — Applidar
 
 Gmail-based job application tracker. Full spec: `docs/PROJECT_BRIEF.md`. Current state and next step: `docs/PROGRESS.md` (read it first when resuming).
 

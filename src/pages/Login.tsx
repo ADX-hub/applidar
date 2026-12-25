@@ -20,7 +20,7 @@ export default function Login() {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 p-4">
-      <h1 className="text-2xl font-semibold">JobTrail</h1>
+      <h1 className="text-2xl font-semibold">Applidar</h1>
       <Card>
         <form onSubmit={submit} className="space-y-4">
           {!configured && <Alert tone="warn">Supabase is not configured. Copy .env.example to .env.local and fill it in.</Alert>}
@@ -30,7 +30,7 @@ export default function Login() {
           <Button type="submit" disabled={busy || !configured} className="w-full">{busy ? 'Signing in…' : 'Sign in'}</Button>
         </form>
       </Card>
-      <p className="text-sm text-muted">JobTrail is invite-only. Ask the admin for an account or a password reset.</p>
+      <p className="text-sm text-muted">Applidar is invite-only. Ask the admin for an account or a password reset.</p>
       <p className="text-sm"><a href="/?demo" className="underline">Try the demo</a> <span className="text-muted">with sample data, no account needed.</span></p>
     </main>
   )

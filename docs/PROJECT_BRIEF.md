@@ -1,4 +1,4 @@
-# Project Brief: JobTrail — Gmail-based Job Application Tracker
+# Project Brief: Applidar — Gmail-based Job Application Tracker
 
 > How to use this file: save it as `docs/PROJECT_BRIEF.md` in an empty project folder, open that folder in VS Code, start Claude Code in the terminal, and send: **"Read docs/PROJECT_BRIEF.md carefully, then start Phase 0."**
 

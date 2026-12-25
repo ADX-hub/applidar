@@ -5,7 +5,7 @@ import { env, HttpError, must, serveUser, type Context } from '../_shared/http.t
 
 // Google redirects to the app (/oauth/google), and the app posts code + state here with the user's login.
 // That way the account that started the flow must be the one finishing it, so nobody can be tricked into
-// linking their Gmail to someone else's JobTrail account.
+// linking their Gmail to someone else's Applidar account.
 
 async function start({ admin, userId, origin }: Context) {
   const state = randomToken()

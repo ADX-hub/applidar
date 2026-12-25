@@ -33,7 +33,7 @@ export default function AiModeCard({ ai, mode, setMode, userId, busy, act }: {
   return (
     <Card title="What should AI do?">
       <div className="space-y-4 text-sm">
-        {!ai && <p className="text-muted">Used once you add an AI key. Without one, JobTrail works with its built-in rules only.</p>}
+        {!ai && <p className="text-muted">Used once you add an AI key. Without one, Applidar works with its built-in rules only.</p>}
         <fieldset className="space-y-3" disabled={busy || !userId}>
           <legend className="sr-only">What should AI do?</legend>
           {AI_MODES.map((m) => (

@@ -59,7 +59,7 @@ export default function Settings() {
     const { revoked } = await callFunction<{ revoked: boolean }>('google-oauth', { action: 'disconnect' })
     await refresh('integrations')
     return revoked ? { tone: 'ok', text: 'Gmail disconnected and access revoked.' }
-      : { tone: 'warn', text: 'Gmail disconnected here, but Google did not confirm. Remove JobTrail at myaccount.google.com/permissions too.' }
+      : { tone: 'warn', text: 'Gmail disconnected here, but Google did not confirm. Remove Applidar at myaccount.google.com/permissions too.' }
   })
 
   const failed = integrations.error ?? profile.error
@@ -80,7 +80,7 @@ export default function Settings() {
 
       <Card title="Gmail">
         <div className="space-y-3 text-sm">
-          <p className="text-muted">Read-only access. JobTrail opens only emails that look job-related and never stores their text.</p>
+          <p className="text-muted">Read-only access. Applidar opens only emails that look job-related and never stores their text.</p>
           {data.google ? (
             <div className="flex flex-wrap items-center gap-3">
               <span>{data.google.email} · {data.google.status === 'active' ? 'connected' : 'access expired'}</span>

@@ -1,4 +1,4 @@
-# JobTrail — Architecture (Phase 1)
+# Applidar — Architecture (Phase 1)
 
 Status: proposed 2026-12-12; user decisions recorded in §9. Detailed schema, RLS policies, OAuth sequence and threat model come in Phase 2 (`docs/SECURITY.md`).
 

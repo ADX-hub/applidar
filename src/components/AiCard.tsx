@@ -39,7 +39,7 @@ export default function AiCard({ ai, busy, act, reload }: { ai: Integrations['ai
         if (!r.models.length) throw new Error('This key has no usable models.')
         setModels(r.models)
         setModel(r.suggested)
-        return { tone: 'ok', text: `Key works. JobTrail will use ${r.suggested}. Click "Test and save" to finish.` }
+        return { tone: 'ok', text: `Key works. Applidar will use ${r.suggested}. Click "Test and save" to finish.` }
       }
       await callFunction('ai-key', { action: 'save', provider, key, model })
       resetKey()
