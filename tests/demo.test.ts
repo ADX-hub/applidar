@@ -44,6 +44,14 @@ describe('demo client', () => {
     expect(await open()).toHaveLength(1)
   })
 
+  it('shows a normal finished sync, and nothing waiting for AI', async () => {
+    const db = createDemoClient()
+    const runs = (await db.from('sync_runs').select('*').order('started_at', { ascending: false })).data as { status: string; error_message: null; summary: Record<string, number> }[]
+    expect(runs[0]).toMatchObject({ status: 'success', error_message: null, summary: { waiting_ai: 0, remaining: 0 } })
+    const mails = (await db.from('processed_messages').select('*')).data as { result: string }[]
+    expect(mails.map((m) => m.result)).not.toContain('pending_ai')
+  })
+
   it('refuses Gmail actions with a readable error', async () => {
     const { error } = await createDemoClient().functions.invoke('google-oauth', { body: { action: 'start' } })
     const body = await (error as unknown as { context: Response }).context.json()

@@ -64,7 +64,9 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 
 Demo: deadlines are made in India time together with their quoted words, and shown in India time (`tests/demo.test.ts` reads each quote with the real deadline reader). Demo emails open nothing. Screenshots for the landing page are in `src/assets`; retake them when the dashboard changes.
 
-Deployed 2026-12-26: site to https://applidar.pages.dev and the four functions; tested logged out on desktop and phone size. Not pushed yet, waiting for the user's OK: migration `20261226000004_title_key.sql` (until then only new emails are matched by short forms, applications already saved twice are not merged).
+Deployed 2026-12-26: site to https://applidar.pages.dev and the four functions; tested logged out on desktop and phone size. Migration `20261226000004_title_key.sql` was approved and pushed the same day.
+
+Link previews: Open Graph and Twitter tags in `index.html`, picture `public/og.png` (1200×630, made from the demo dashboard). They name the full address, so change them when the address changes. LinkedIn keeps an old card for some days; its Post Inspector refreshes it.
 
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
 
