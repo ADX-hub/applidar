@@ -213,7 +213,7 @@ language sql immutable set search_path = '' as $$
     '', 'g'), '\s+', ' ', 'g')), ''), public.norm_text(p))
 $$;
 
--- "Vardeco" and "Vardeco Consulting Services": one name starts the other, word by word.
+-- "Copperleaf" and "Copperleaf Consulting Services": one name starts the other, word by word.
 create function public.same_company(x text, y text) returns boolean
 language sql immutable set search_path = '' as $$
   select x = y or (length(x) >= 3 and y like x || ' %') or (length(y) >= 3 and x like y || ' %')

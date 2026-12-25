@@ -45,9 +45,18 @@ Live Supabase project (`jobtrail`, linked): both migrations, auth config (sign-u
 - One job, two emails: a job board and an employer within 30 minutes give one application with the board as the platform (`_shared/match.ts`). Unsure pairs are listed under Possible duplicates, never merged.
 - "Last change" is never shown before the Applied date.
 - Known limits: an application that already holds emails for several roles is not split by a re-scan. Typed titles are never corrected.
-- Next [user]: sections 3 (speed) and 4 (deadlines), then "Learn from my corrections" (`docs/learned-rules-design.md`). Open question (section 5): one application per job in Naukri daily summaries.
+- Decided: Naukri summary emails stay skipped. They say several jobs but name only one.
+- Next: section 3 (speed), section 4 (deadlines), email reminders, sync every 3 hours. Then, when the user says so, "Learn from my corrections" (`docs/learned-rules-design.md`).
 
 **Not yet run for real:** login, Google connect, Gmail sync, any AI provider, a scheduled sync for a connected user.
+
+## REQUIRED before the first GitHub push
+The local history still holds real employer names, job titles, email phrases and two job IDs in old commits. Don't push until this is done, with the user's go-ahead:
+1. Rewrite the history to remove them (names: `node scripts/check-names.mjs --history` lists the files; titles, phrases and job IDs: `tests/reading.test.ts` and `_shared/rules.ts` as they were in `886c132`).
+2. Run `node scripts/check-names.mjs --history` again: it must find nothing.
+
+Every commit is checked against a private list of names by `.git/hooks/commit-msg` (runs `scripts/check-names.mjs`). The list is `~/.jobtrail/employer-names.txt`, outside the repo; add new employers to it. In a fresh clone the hook must be installed again:
+`printf '#!/bin/sh\nexec node scripts/check-names.mjs "$1"\n' > .git/hooks/commit-msg`
 
 ## Next (in order)
 0. Round 1 deploy: DONE 2026-12-19 (migration `20261219000001` pushed, 4 functions redeployed, 401/403 checks pass).
